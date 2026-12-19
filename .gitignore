@@ -1,0 +1,26 @@
+# private / copyrighted material: never publish
+re/
+ghidra/
+build/
+ext/
+fw/
+# build outputs
+*.o
+*.d
+*.elf
+*.map
+*.self
+*.sprx
+*.prx
+*.pkg
+*.so
+*.bin
+*.bin.code
+src/eurus_sniffer/app/build/
+src/rt5370/plugin/build/
+src/eurus_sniffer/app/pkgfiles/USRDIR/
+__pycache__/
+*.pyc
+# stray / obsolete
+src/eurus_sniffer?/
+tools/ps3/
