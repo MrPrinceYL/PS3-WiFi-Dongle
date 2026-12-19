@@ -1,0 +1,27 @@
+#!/bin/bash
+# Installs build/EURUS_Sniffer.pkg on the PS3 via FTP + webMAN and starts the app N times (default 0).
+# Each start toggles the rt5370 driver (load / unload); see src/eurus_sniffer/app/source/main.c.
+PS3=${PS3:-192.168.178.121}
+N=${1:-0}
+set -e
+if [ "$PKG" = 1 ]; then  # full install (needed when EBOOT changed); webMAN may stall on it
+  curl -s -m 60 -T E:/PS3-Wifi/build/EURUS_Sniffer.pkg ftp://$PS3/dev_hdd0/packages/EURUS_Sniffer.pkg
+  curl -s -m 60 -o /dev/null "http://$PS3/install.ps3/dev_hdd0/packages/EURUS_Sniffer.pkg"
+  sleep 20
+else                    # payload files only
+  U=E:/PS3-Wifi/src/eurus_sniffer/app/pkgfiles/USRDIR
+  for f in rtdrv.bin rtmod.bin; do curl -s -m 30 -T $U/$f ftp://$PS3/dev_hdd0/game/EURUSNIF0/USRDIR/$f; done
+fi
+for i in $(seq 1 $N); do
+  before=$(curl -s -m 5 ftp://$PS3/dev_hdd0/tmp/ | grep eurus_sniffer.txt || true)
+  curl -s -m 10 -o /dev/null "http://$PS3/play.ps3/dev_hdd0/game/EURUSNIF0" || true
+  sleep 3
+  curl -s -m 10 -o /dev/null "http://$PS3/play.ps3" || true
+  for t in $(seq 1 30); do
+    sleep 2
+    now=$(curl -s -m 5 ftp://$PS3/dev_hdd0/tmp/ | grep eurus_sniffer.txt || true)
+    [ "$now" != "$before" ] && break
+  done
+  sleep 4
+  echo "=== start $i"; curl -s -m 5 ftp://$PS3/dev_hdd0/tmp/eurus_sniffer.txt
+done
