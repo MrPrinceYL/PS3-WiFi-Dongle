@@ -10,7 +10,7 @@
 typedef u64 (*sym_rd_fn)(u64 off);
 struct sym_set {
 	u64 sym[SYM_N];   /* kernel addresses (0x8000...) */
-	u64 hit[32];      /* where each pattern matched (offsets), for the quick check */
+	u64 hit[48];      /* where each pattern matched (offsets), for the quick check */
 };
 #define SYM_SPACE 0x800000ULL   /* LV2 image and data searched */
 

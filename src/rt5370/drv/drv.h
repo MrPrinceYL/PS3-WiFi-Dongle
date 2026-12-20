@@ -27,13 +27,13 @@ typedef long long s64;
 #define RT_MAGIC   0x5254353337304B4DULL /* "RT5370KM" */
 #define RT_OP_REGISTER   1
 #define RT_OP_UNREGISTER 2
-#define RT_CTX_OFF 0x1400   /* code must stay below this */
+#define RT_CTX_OFF 0x1600   /* code must stay below this */
 #define RT_CTX_SIZE 0x200
 /* ID table at payload + RT_IDS_OFF: RT_IDS_MAX pairs of u32 {vid << 16 | pid, module},
  * ended by vidpid 0. module = 1-based index into the loader's module list (sorted file
  * names). Empty table: 148F:5370 as module 1. */
-#define RT_IDS_OFF 0x1600
-#define RT_IDS_MAX 256
+#define RT_IDS_OFF 0x1800
+#define RT_IDS_MAX 192   /* 97 IDs in use (RT5370 24, RTL8192CU 73) */
 /* kernel symbols at payload + RT_SYMS_OFF: SYM_N addresses (syms.h) the loader found for this
  * firmware (src/rt5370/loader/syms.c). The payload and the module call the kernel only
  * through them. */
@@ -46,6 +46,9 @@ typedef long long s64;
 /* event syscall: the first free slot of RT_SC_FIRST..RT_SC_LAST (ctx->sc_num) */
 #define RT_SC_FIRST 880
 #define RT_SC_LAST  889
+#define SYNC_PRIORITY 2
+#define SYNC_NOT_PROCESS_SHARED 0x200
+#define RT_SEM_MAX 0x10000   /* surplus posts (nobody blocked yet) only cause one extra check each */
 #define RT_SC_WAIT   1   /* (seen) -> ctx->gen; sleeps while gen == seen (and the driver lives) */
 #define RT_SC_NOTIFY 2   /* gen++: wakes the waiter (after changing ctx->enabled, at plugin stop) */
 
@@ -122,6 +125,7 @@ struct rt_ctx {             /* at payload + RT_CTX_OFF */
 	u64 sc_saved;       /* what the slot held */
 	u64 d_sys[2];       /* OPD of the syscall entry */
 	u64 mod_stale;      /* block of a module the kernel stopped: the loader frees it */
+	u64 sem[7];         /* kernel semaphore (sema_t) RT_SC_WAIT sleeps on; posted by event() */
 };
 _Static_assert(sizeof(struct rt_ctx) <= RT_CTX_SIZE, "rt_ctx too big");
 _Static_assert(__builtin_offsetof(struct rt_ctx, mod_slot) % 8 == 0, "mod_slot/mod_attach poked as one u64");

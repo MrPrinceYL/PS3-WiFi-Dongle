@@ -7,7 +7,7 @@
 #define KB 0x8000000000000000ULL
 #define CHUNK 2048            /* words read per step */
 #define OVER 64               /* > longest pattern */
-_Static_assert(SYM_NPAT <= 32, "sym_set.hit");
+_Static_assert(SYM_NPAT <= 48, "sym_set.hit");
 
 /* reads only inside the searched image: an address outside it is never touched */
 static sym_rd_fn raw;
@@ -111,7 +111,7 @@ int sym_resolve(sym_rd_fn rdf, struct sym_set *s)
 {
 	raw = rdf;
 	static u32 buf[CHUNK + OVER];
-	u32 nhit[32] = {0};
+	u32 nhit[48] = {0};
 	/* pass 1: every pattern over the whole image */
 	for (u64 base = 0; base < SYM_SPACE; base += 4 * CHUNK) {
 		u32 n = CHUNK + OVER;

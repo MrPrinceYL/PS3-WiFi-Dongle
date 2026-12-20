@@ -38,6 +38,9 @@ enum rt_sym {
 	SYM_JUP_EV_FWD,
 	SYM_PORT_BR,
 	SYM_PORT_BR_TARGET,
+	SYM_SEM_INIT,
+	SYM_SEM_WAIT,
+	SYM_SEM_POST,
 	SYM_N
 };
 #endif

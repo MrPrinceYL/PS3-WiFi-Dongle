@@ -37,9 +37,20 @@ static inline void sync(void)
 	__asm__ volatile("sync" ::: "memory");
 }
 
-static inline void event(struct rt_ctx *c)
+/* wake everybody in RT_SC_WAIT. A waiter counts itself before it checks gen, the notifier
+ * changes gen before it reads the count (both full barriers), so no wakeup is lost; a post
+ * that comes before the waiter blocks stays in the semaphore. */
+static void wake(struct rt_ctx *c)
+{
+	u32 n = __atomic_load_n(&c->waiters, __ATOMIC_SEQ_CST);
+	if (n)
+		CALL3(SYM(c, SEM_POST), c->sem, n, 1);
+}
+
+static void event(struct rt_ctx *c)
 {
 	__atomic_fetch_add(&c->gen, 1, __ATOMIC_SEQ_CST);
+	wake(c);
 }
 
 /* module a dongle needs (ID table), 0 = not ours */
@@ -165,9 +176,10 @@ long rt_syscall(u64 op, u64 a, u64 b, u8 *base)
 	if (op != RT_SC_WAIT)
 		return -22;
 	__atomic_fetch_add(&c->waiters, 1, __ATOMIC_SEQ_CST);
-	/* timer sleep in the kernel, the same as the mailbox thread; no return to user space */
-	while (c->gen == (u32)a && c->sc_num && !c->quit)
-		CALL1(SYM(c, SLEEP_US), 10000);
+	/* blocks on the kernel semaphore until event() posts; no timeout, no polling */
+	while (__atomic_load_n(&c->gen, __ATOMIC_SEQ_CST) == (u32)a && c->sc_num && !c->quit)
+		if (CALL3(SYM(c, SEM_WAIT), c->sem, 0, 0))
+			CALL1(SYM(c, SLEEP_US), 10000);   /* the wait refused (process ending): do not spin */
 	__atomic_fetch_sub(&c->waiters, 1, __ATOMIC_SEQ_CST);
 	return c->gen;
 }
@@ -198,11 +210,14 @@ static void unhook_syscall(struct rt_ctx *t)
 		return;
 	t->sc_num = 0;   /* waiters leave their loop */
 	sync();
+	wake(t);
 	if (tab[n] == (u64)t->d_sys)
 		tab[n] = t->sc_saved;
 	sync();
-	for (i = 0; i < 300 && t->waiters; i++)
+	for (i = 0; i < 300 && t->waiters; i++) {   /* teardown only: let them return */
+		wake(t);
 		CALL1(SYM(t, SLEEP_US), 10000);
+	}
 }
 
 /* The kernel stops the module as soon as it no longer fits; the loader frees the block
@@ -291,6 +306,7 @@ static void execute(struct rt_ctx *c, struct mbox *m)
 	}
 	case MB_QUIT:
 		c->quit = 1;
+		wake(c);
 		m->ret = 0;
 		break;
 	default:
@@ -379,7 +395,9 @@ long payload_entry(u8 *base, u64 *stubs)
 	}
 	c->reg_ret = (s32)CALL1(SYM(c, USBD_REGISTER_LDD), c->ldd);
 	c->result = c->reg_ret;
-	if (!c->reg_ret)
-		hook_syscall(c);
+	if (!c->reg_ret) {
+		CALL5(SYM(c, SEM_INIT), c->sem, SYNC_PRIORITY, 0, RT_SEM_MAX, SYNC_NOT_PROCESS_SHARED);
+		hook_syscall(c);   /* only now can anybody wait on the semaphore */
+	}
 	return 0;
 }

@@ -262,6 +262,8 @@ static int run_driver_op(struct rt_loader *L, u32 op, u64 target, int enabled, u
 			t[2 * k + 1] = i + 1;
 		}
 	t[2 * k] = 0;
+	if (k == RT_IDS_MAX - 1)
+		rt_log("drv: ID table full, some dongles left out", k);
 	_Static_assert(SYM_N <= RT_SYMS_MAX, "symbol table");
 	memcpy(buf + RT_SYMS_OFF, L->syms.sym, sizeof L->syms.sym);
 	*res = 0;

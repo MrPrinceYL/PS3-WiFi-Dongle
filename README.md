@@ -20,7 +20,7 @@ A native driver for a USB Wi-Fi dongle on a PlayStation 3 with custom firmware. 
 VSH plugin rtwifi.sprx (Cobra boot_plugins.txt)
   ├─ reads the module images in USRDIR: each names the USB IDs it drives
   ├─ loads rtdrv.bin (LV2 payload, ≤ 8 KB): USB LDD for those IDs, mailbox thread, event syscall
-  └─ sleeps in the event syscall; on attach / detach / switch it starts the module the dongle needs:
+  └─ blocks on a kernel semaphore in the event syscall (no polling); on attach / detach / switch it starts the module the dongle needs:
        rtmod.bin  (Ralink RT5370)       ─┐ chip backend (core/hw.h) + 802.11 station, WPA2,
        rtlmod.bin (Realtek RTL8192CU)   ─┘ hooks into the LV2 network stack (EurusCom emulation
                                            of the internal module "jupiter")

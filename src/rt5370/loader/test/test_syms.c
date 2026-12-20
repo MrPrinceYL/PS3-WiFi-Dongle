@@ -39,8 +39,8 @@ int main(int argc, char **argv)
 	fails += e != 0;
 	for (int i = 0; i < SYM_N; i++)
 		if (r.sym[i] != b.sym[i]) { printf("  sym %d: %llx != %llx\n", i, r.sym[i], b.sym[i]); fails++; }
-	for (int p = 0; p < 32 && p < (int)(sizeof r.hit / 8); p++)
-		if (r.hit[p] != b.hit[p] && b.hit[p]) { printf("  hit %d differs\n", p); fails++; }
+	for (int p = 0; p < SYM_NPAT; p++)
+		if (r.hit[p] != b.hit[p]) { printf("  hit %d differs\n", p); fails++; }
 	/* a firmware where one function differs: must refuse, not guess */
 	u64 at = b.hit[5] + 8;
 	img[at] ^= 0x04;   /* opcode bit: never masked */

@@ -2,8 +2,8 @@
  * displacements, TOC offsets and lis immediates masked) and how each symbol follows
  * from them. Checked against the dump: every pattern unique, every symbol as in 4.84. */
 enum { SK_TOC, SK_SCTABLE, SK_ENOSYS, SK_OPD, SK_CODE, SK_TOCPTR, SK_BRTARGET };
-#define SYM_NPAT 32
-static const u32 sym_words[256] = {
+#define SYM_NPAT 35
+static const u32 sym_words[274] = {
 	0x7d800026, 0xf821ff41, 0xfb8100a0, 0xfbc100b0, 0xfbe100b8, 0xfb610098,
 	0xf821ff61, 0x7c0802a6, 0xfb610078, 0xfba10088, 0xfbc10090, 0xfb810080,
 	0x48017134, 0xf821ff91, 0x7c0802a6, 0xf8010080, 0x7d7042a6, 0x3800ffff,
@@ -46,9 +46,12 @@ static const u32 sym_words[256] = {
 	0x7ca62b78, 0x7c852378, 0x7c040378, 0xe8690000, 0xe922b720, 0x7c661b78,
 	0xe902b760, 0x38000001, 0xe8e90000, 0x7d404028, 0x4bfeff60, 0x39640004,
 	0x7c005c2c, 0x2f800008, 0x2f000010, 0x419e0008, 0x409e025c, 0x2fbc0000,
-	0x409e000c, 0x38000005, 0xf81d0030, 0x39600008
+	0x409e000c, 0x38000005, 0xf81d0030, 0x39600008, 0xf821ff71, 0x7c0802a6,
+	0xfba10078, 0x7c7d1b78, 0xe9228e60, 0x38630018, 0xf821ff11, 0x7c0802a6,
+	0xfb6100c8, 0xfb8100d0, 0xfba100d8, 0xfbc100e0, 0xf821ff41, 0x7c0802a6,
+	0x2f840000, 0xfbc100b0, 0x3fc08001, 0xfb8100a0
 };
-static const u32 sym_masks[256] = {
+static const u32 sym_masks[274] = {
 	0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff,
 	0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff,
 	0xfc000003, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff,
@@ -91,7 +94,10 @@ static const u32 sym_masks[256] = {
 	0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffff0000, 0xffffffff,
 	0xffff0000, 0xffffffff, 0xffffffff, 0xffffffff, 0xfc000003, 0xffffffff,
 	0xffffffff, 0xffffffff, 0xffffffff, 0xffff0003, 0xffff0003, 0xffffffff,
-	0xffff0003, 0xffffffff, 0xffffffff, 0xffffffff
+	0xffff0003, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff,
+	0xffffffff, 0xffffffff, 0xffff0000, 0xffffffff, 0xffffffff, 0xffffffff,
+	0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff,
+	0xffffffff, 0xffffffff, 0xffff0000, 0xffffffff
 };
 static const struct { u16 first, n; } sym_pat[SYM_NPAT] = {
 	{0, 6},
@@ -126,6 +132,9 @@ static const struct { u16 first, n; } sym_pat[SYM_NPAT] = {
 	{238, 6},
 	{244, 6},
 	{250, 6},
+	{256, 6},
+	{262, 6},
+	{268, 6},
 };
 static const struct { u8 kind; s8 pat; s16 delta; } sym_rec[SYM_N] = {
 	{0, -1, 0},   /* TOC */
@@ -164,6 +173,9 @@ static const struct { u8 kind; s8 pat; s16 delta; } sym_rec[SYM_N] = {
 	{4, 30, 0},   /* JUP_EV_FWD */
 	{4, 31, 0},   /* PORT_BR */
 	{6, 31, 0},   /* PORT_BR_TARGET */
+	{3, 32, 0},   /* SEM_INIT */
+	{3, 33, 0},   /* SEM_WAIT */
+	{3, 34, 0},   /* SEM_POST */
 };
 /* LV2 4.84 CEX, tried first (offsets from 0x8000000000000000) */
 static const u32 sym_484cex[SYM_N] = {
@@ -203,6 +215,9 @@ static const u32 sym_484cex[SYM_N] = {
 	0x0b7e30,   /* JUP_EV_FWD */
 	0x0a4c5c,   /* PORT_BR */
 	0x0a4eb8,   /* PORT_BR_TARGET */
+	0x3082f0,   /* SEM_INIT */
+	0x3082d8,   /* SEM_WAIT */
+	0x3082c0,   /* SEM_POST */
 };
 static const u32 sym_484hit[SYM_NPAT] = {
 	0x00a928,
@@ -237,4 +252,7 @@ static const u32 sym_484hit[SYM_NPAT] = {
 	0x0b4914,
 	0x0b7e30,
 	0x0a4c5c,
+	0x030c54,
+	0x03095c,
+	0x030690,
 };

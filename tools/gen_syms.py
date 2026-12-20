@@ -60,6 +60,10 @@ SYMS = [
     ('JUP_EV_FWD', 'code', 0xB7E30),     # "b <event forward>" inside 0xB7E04
     ('PORT_BR', 'code', 0xA4C5C),        # "bne cr7,<port 0x20>" inside 0xA4BD8
     ('PORT_BR_TARGET', 'brtarget', 0xA4EB8),
+    # kernel semaphore (sema_t, 0x38 bytes, caller's memory): what sys_semaphore_* use inside
+    ('SEM_INIT', 'opd', 0x3082F0),      # (sem, protocol, initial, max, pshared)
+    ('SEM_WAIT', 'opd', 0x3082D8),      # (sem, timeout us (0 = none), 0)
+    ('SEM_POST', 'opd', 0x3082C0),      # (sem, count, 1): wakes up to count waiters, rest counted
 ]
 TOC = 0x34FBB0
 TEXT_END = len(D)
