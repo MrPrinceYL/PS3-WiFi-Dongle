@@ -11,6 +11,9 @@ usage: console_test.py STEP
   boot      after a reboot: plugin log (symbols, driver, module), connection over the dongle
   swap      dongle swap (hand): the other module must start by itself
   toggle    switch off and on in the app (hand): module stops, then starts again
+  log       print the plugin log (any time; over cable if the dongle is down)
+  rollback  put the backed-up files from before deploy back (then restart by hand)
+Plan, expected results and what to do on failure: docs/08_Console_Test_Plan.md.
 The plugin log and the status contain no SSID, BSSID or MAC."""
 import ftplib, io, os, re, subprocess, sys, time, urllib.request
 
@@ -24,6 +27,10 @@ GUARD = '/dev_hdd0/tmp/rtwifi_boot.txt'
 ENABLED = '/dev_hdd0/tmp/rtwifi_enabled.txt'
 SC_TABLE_484 = 0x8000000000363BE0
 MODULES = {'Ralink RT5370', 'Realtek RTL8192CU'}
+BACKUP = '/dev_hdd0/tmp/rtwifi_backup'                 # on the console: files from before deploy
+LOCAL_BACKUP = os.path.join(ROOT, 'build', 'console_backup')   # the same on the PC (gitignored)
+DEPLOYED = [(f'{USRDIR}/rtdrv.bin', 'rtdrv.bin'), (f'{USRDIR}/rtmod.bin', 'rtmod.bin'),
+            (f'{USRDIR}/rtlmod.bin', 'rtlmod.bin'), (PLUGIN, 'rtwifi.sprx')]
 
 
 class Fail(Exception):
@@ -66,10 +73,17 @@ def get(path):
     return b.getvalue()
 
 
+def put_bytes(data, remote):
+    with ftp() as f:
+        f.storbinary('STOR ' + remote, io.BytesIO(data))
+
+
 def put(local, remote):
-    with ftp() as f, open(local, 'rb') as src:
-        f.storbinary('STOR ' + remote, src)
+    with open(local, 'rb') as src:
+        put_bytes(src.read(), remote)
     ok(f'{os.path.basename(local)} -> {remote} ({os.path.getsize(local)} bytes)')
+    if get(remote) != open(local, 'rb').read():
+        raise Fail(f'{remote}: read back differs from the upload')
 
 
 def remove(path):
@@ -148,6 +162,23 @@ def step_pre():
 
 def step_deploy():
     check(http('/') == 200, 'console reachable')
+    # backup of what runs now, on the console and on the PC, unless an earlier deploy made one
+    os.makedirs(LOCAL_BACKUP, exist_ok=True)
+    with ftp() as f:
+        try:
+            f.mkd(BACKUP)
+        except ftplib.error_perm:
+            pass
+    for remote, name in DEPLOYED:
+        if get(f'{BACKUP}/{name}') is not None:
+            ok(f'backup of {name} exists (from an earlier deploy), kept')
+            continue
+        data = get(remote)
+        if data is None:
+            continue
+        put_bytes(data, f'{BACKUP}/{name}')
+        open(os.path.join(LOCAL_BACKUP, name), 'wb').write(data)
+        ok(f'backup {name} ({len(data)} bytes)')
     for name in ('rtdrv.bin', 'rtmod.bin', 'rtlmod.bin'):
         put(os.path.join(ROOT, 'src/eurus_sniffer/app/pkgfiles/USRDIR', name), f'{USRDIR}/{name}')
     put(os.path.join(ROOT, 'src/rt5370/plugin/rtwifi.sprx'), PLUGIN)
@@ -157,7 +188,7 @@ def step_deploy():
     put(os.path.join(ROOT, 'build/EURUS_Sniffer.pkg'), '/dev_hdd0/packages/EURUS_Sniffer.pkg')
     http('/install.ps3/dev_hdd0/packages/EURUS_Sniffer.pkg', timeout=60)
     print('        PKG install started (if it hangs: install it in the Package Manager)')
-    print('\n  next: restart the console (the running plugin and driver are the old ones), then: boot')
+    print('\n  next: restart the console BY HAND (the old plugin and driver still run), then: boot')
 
 
 def step_boot():
@@ -170,7 +201,9 @@ def step_boot():
     names = [m for m, _ in lines]
     check('last start did not finish: switched off' not in names, 'no fail-safe shutdown')
     check('syms: not 4.84 CEX, searching the kernel' not in names, '4.84 table accepted, no kernel search')
-    check(last(lines, 'syms: syscall table') == SC_TABLE_484, 'syscall table at the 4.84 address')
+    table = last(lines, 'syms: syscall table') or last(lines, 'syms: from cache, syscall table')
+    check(table == SC_TABLE_484, 'syscall table at the 4.84 address')
+    print(f'        symbols from: {"cache" if "syms: from cache, syscall table" in names else "4.84 table"}')
     check(last(lines, 'driver load') == 0, 'driver loaded')
     check(last(lines, 'drv: event syscall') in range(880, 890), 'event syscall hooked in 880..889')
     check(s32(last(lines, 'mod: init')) == 0 and s32(last(lines, 'mod: start')) == 0, 'module started')
@@ -210,12 +243,34 @@ def step_toggle():
     check(get(ENABLED) in (b'1', b'1\n', None), 'enabled file says on')
 
 
+def step_log():
+    show_log(log_lines())
+
+
+def step_rollback():
+    check(http('/') == 200, 'console reachable (cable and wired profile if the dongle is down)')
+    for remote, name in DEPLOYED:
+        data = get(f'{BACKUP}/{name}')
+        if data is None and os.path.exists(os.path.join(LOCAL_BACKUP, name)):
+            data = open(os.path.join(LOCAL_BACKUP, name), 'rb').read()
+        if data is None:
+            print(f'        no backup of {name}')
+            continue
+        put_bytes(data, remote)
+        check(get(remote) == data, f'{name} restored')
+    remove(SYMS)
+    remove(GUARD)
+    put_bytes(b'1', ENABLED)
+    ok('switched on, guard and symbol cache removed')
+    print('\n  next: restart the console by hand; the old version starts again')
+
+
 def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     step = sys.argv[1]
     fn = {'pre': step_pre, 'deploy': step_deploy, 'boot': step_boot,
-          'swap': step_swap, 'toggle': step_toggle}.get(step)
+          'swap': step_swap, 'toggle': step_toggle, 'log': step_log, 'rollback': step_rollback}.get(step)
     if not fn:
         sys.exit(__doc__)
     print(f'== {step}')

@@ -198,6 +198,7 @@ int rt_resolve(struct rt_loader *L)
 	    f.hash == sym_tables_hash() && f.n == SYM_N && sym_verify(sym_peek, &f.s) == 0) {
 		L->syms = f.s;
 		L->have_syms = 1;
+		rt_log("syms: from cache, syscall table", L->syms.sym[SYM_SC_TABLE]);
 		return 0;   /* the same firmware as last time */
 	}
 	sym_builtin_484(&L->syms);

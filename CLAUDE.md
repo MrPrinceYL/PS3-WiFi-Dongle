@@ -229,4 +229,13 @@ Results of the static analysis (read only, details in `docs/05` and `docs/06`):
 - Cache `/dev_hdd0/tmp/rtwifi_syms.bin`. The plugin guard file also covers the search; when unresolved: notification, no driver.
 - Still 4.84-only: the sniffer payload (syscall 726 hook) and PC tools (`rtctl.py`, `wm_peek.py`). Struct offsets inside the network stack are assumed stable.
 
-Next goal: console test, then more dongles.
+**Console test prepared (2026-12-20):** `docs/08_Console_Test_Plan.md` + `tools/console_test.py` (`pre`, `deploy` with backups, `boot`, `swap`, `toggle`, `log`, `rollback`). Rollback files of the version on the console (`82a9cf4`): `build/rollback/` (PKG, plugin, bins; local only).
+
+**Open points (after the console test):**
+- 11n (HT) rates for both chips (largest gain: speed).
+- More dongles: MT7601U, RTL8188EU/FU. RTL8192CU A-cut firmware (module space).
+- WPA3/SAE, TKIP, PMF are not supported.
+- No prebuilt release / end-user guide.
+- Other firmwares unverified (no console).
+
+Next goal: console test (`docs/08`), then 11n rates, then more dongles.
