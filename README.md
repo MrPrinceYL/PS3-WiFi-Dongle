@@ -1,28 +1,65 @@
-# Getting a PS3 online through an external USB Wi-Fi dongle – without changing the system software
+# PS3-Wifi: a USB Wi-Fi dongle as a replacement for the PS3's internal Wi-Fi
 
-## Summary
-- **Plugging a USB Wi-Fi dongle straight into the PS3 does not work.** GameOS has no driver for it and no publicly known way to add a network interface to the network management, games or PSN. Jailbreak, Cobra and HEN do not change that (reasoning: `docs/01_Feasibility_Study.md`).
-- **What works fully:** the dongle goes into a small bridge device (Raspberry Pi or Windows PC), which passes the connection to the PS3's LAN port over a cable. The PS3 uses "wired connection"; the XMB connection test, PSN, games and homebrew run natively, and the broken internal Wi-Fi is bypassed completely. Nothing is installed on the console.
-- **Check first:** the symptom "abort during key exchange" fits a WPA3/PMF router very well. Maybe the module is not broken at all: `docs/02_Internal_WiFi_Diagnosis.md`.
+A native driver for a USB Wi-Fi dongle on a PlayStation 3 with custom firmware. It replaces a broken internal Wi-Fi module system-wide: the XMB network settings, DHCP and WPA2 run over the dongle, with no PC and no app to start.
 
-## Contents
-| File | Purpose |
+## Status
+
+| | |
 |---|---|
-| `bridge/linux/ps3-bridge.sh` | Raspberry Pi/Linux: `check` · `install` · `status` · `uninstall`, persistent, automatic after boot |
-| `bridge/windows/PS3-Bridge.ps1` | Windows: `Identify` (VID/PID/chipset/capabilities) · `Enable` · `Status` · `Disable` |
-| `docs/01_Feasibility_Study.md` | PS3 network architecture, approaches A–E assessed, decision |
-| `docs/02_Internal_WiFi_Diagnosis.md` | router check: is the internal module really broken? |
-| `docs/04_Hardware_Compatibility.md` | chipsets and Linux drivers |
+| Tested console | CECH-2004B (Slim), FW 4.84 Rebug (CEX kernel), Cobra 8.1, webMAN MOD 1.47.35 |
+| Supported dongle | Ralink RT5370 (`148F:5370`) |
+| Working | autostart at boot, XMB scan/connect, WPA2-PSK (CCMP, hardware encryption), DHCP, incoming connections (ping, FTP, webMAN), YouTube |
+| Safety | runs in RAM only. The driver stops itself before power-off or reboot (hook on `sys_sm_shutdown`). If loading fails during boot, it switches itself off on the next boot |
 
-## Levels reached (bridge variant)
-| Level | Met |
+**Goal:** every CFW PS3 and all common USB Wi-Fi dongles, next up the Realtek RTL8192CU (`0BDA:8178`).
+
+## How it works
+
+```
+VSH plugin rtwifi.sprx (Cobra boot_plugins.txt)
+  └─ loads rtdrv.bin (LV2 payload, ≤ 8 KB): USB LDD + mailbox thread
+       └─ loads rtmod.bin (kernel module, relocated): chip driver, 802.11 station, WPA2,
+          hooks into the LV2 network stack (EurusCom emulation of the internal module "jupiter")
+```
+
+The Slim's internal Wi-Fi is itself a USB device (`054C:036F`) that LV2 drives through the `jupiter_wlan` driver. The replacement driver answers its commands (EurusCom) itself and feeds packets directly into the `sys_netdev` queue. To netctl and the XMB it looks like the original module. The analysis is in `docs/05` to `docs/07`.
+
+## Directories
+
+| Path | Content |
 |---|---|
-| 1 homebrew apps | yes |
-| 2 system software/XMB | yes |
-| 3 games/native apps | yes |
-| 4 network management incl. connection test/PSN | yes (NAT type 2 because of double NAT) |
+| `src/rt5370/drv/` | resident LV2 payload: USB LDD, mailbox |
+| `src/rt5370/mod/` | kernel module: chip control, network stack glue (`net.c`), shutdown hook |
+| `src/rt5370/core/` | platform-independent core: RT5370 init (from Linux `rt2800lib`), station (`sta.c`), WPA2 crypto |
+| `src/rt5370/plugin/` | VSH plugin for autostart |
+| `src/eurus_sniffer/` | loader app EURUSNIF0 (on/off switch) and EurusCom capture |
+| `tools/` | build, deploy and diagnostic tools (Python, via webMAN) |
+| `docs/` | feasibility, diagnosis, installation, LV2 analysis, protocol |
+| `bridge/` | alternative without CFW: Raspberry Pi or Windows PC as a Wi-Fi bridge |
 
-## Limitations
-- Needs a second device plus a network cable.
-- Double NAT gives NAT type 2.
-- The Windows variant only works while the PC is running and has a free LAN port.
+## Building
+
+Requirement: the PS3 toolchain (ppu-gcc, PSL1GHT) under `/usr/local/ps3dev`, e.g. in WSL (`tools/build_toolchain.sh`).
+
+```bash
+bash tools/build_sniffer.sh                        # driver, module, app, PKG
+bash /mnt/<path>/tools/build_plugin.sh             # rtwifi.sprx
+```
+
+The firmware `rt2870.bin` is not included. Get it from [linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git) and put it in `src/eurus_sniffer/app/pkgfiles/USRDIR/`.
+
+## Installation
+
+See `docs/03_Installation.md`, "Variant 1". In short:
+1. Install the PKG.
+2. Copy `rtwifi.sprx` to `/dev_hdd0/plugins/` and add it to `/dev_hdd0/boot_plugins.txt`.
+3. Write `1` into `/dev_hdd0/tmp/rtwifi_enabled.txt`.
+4. Set up your Wi-Fi in the XMB.
+
+**Important:** the kernel addresses are currently fixed to LV2 4.84 CEX. On other firmwares the plugin does not load the driver; it checks this first.
+
+## Legal
+
+- License: GPL-2.0-or-later. The chip core is derived from Linux `rt2x00`.
+- This repository contains no Sony software, no LV2 dumps and no firmware binaries.
+- Use at your own risk. Tested only on the console listed above.
