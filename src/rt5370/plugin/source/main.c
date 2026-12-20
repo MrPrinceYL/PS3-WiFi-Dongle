@@ -28,8 +28,6 @@ SYS_MODULE_STOP(plugin_stop);
 #define DIR        "/dev_hdd0/game/EURUSNIF0/USRDIR"
 #define RT_GUARD   "/dev_hdd0/tmp/rtwifi_boot.txt"
 #define RT_LOG     "/dev_hdd0/tmp/rtwifi_plugin.txt"
-#define SC_TABLE_726  0x8000000000363BE0ULL + 726 * 8
-#define OPD_SC726     0x8000000000320DA0ULL
 
 static vsh_plugin_thread worker;
 static struct rt_loader L;   /* .bss: the module list is large */
@@ -71,12 +69,14 @@ static int start_driver(void)
 		vshNotify("USB Wi-Fi driver: last start failed, switched off");
 		return -1;
 	}
-	if (rt_peek(SC_TABLE_726) != OPD_SC726) {
-		rt_log("not LV2 4.84 CEX or syscall 6 missing", rt_peek(SC_TABLE_726));
+	/* loaded also when switched off: it then only waits, and the app switches it in the kernel.
+	 * The guard also covers the symbol search (a full kernel scan on an unknown firmware). */
+	rt_file_write(RT_GUARD, "1", 1);
+	if (rt_resolve(&L)) {   /* also fails without syscall 6 (peek) */
+		sysLv2FsUnlink(RT_GUARD);
+		vshNotify("USB Wi-Fi driver: this firmware is not supported");
 		return -1;
 	}
-	/* loaded also when switched off: it then only waits, and the app switches it in the kernel */
-	rt_file_write(RT_GUARD, "1", 1);
 	int r = rt_driver_load(&L, rt_enabled_file());
 	sysLv2FsUnlink(RT_GUARD);
 	rt_log("driver load", (u64)(s64)r);

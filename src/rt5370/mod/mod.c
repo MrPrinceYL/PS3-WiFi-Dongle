@@ -20,9 +20,16 @@ typedef long (*kfn1)(u64);
 #define K1(o, a) ((kfn1)(o))((u64)(a))
 #define K3(o, a, b, c) ((kfn3)(o))((u64)(a), (u64)(b), (u64)(c))
 #define K5(o, a, b, c, d, e) ((kfn5)(o))((u64)(a), (u64)(b), (u64)(c), (u64)(d), (u64)(e))
-#define OPD_BULK  K(0x33D888) /* (pipe, buf, len, cb, arg) */
-#define OPD_NETALLOC K(0x320968) /* (0, size, 0) -> DMA-capable buffer */
-#define OPD_NETFREE  K(0x320920) /* (0, ptr) */
+#define OPD_BULK      KSYM(USBD_BULK) /* (pipe, buf, len, cb, arg) */
+#define OPD_NETALLOC  KSYM(NET_ALLOC) /* (0, size, 0) -> DMA-capable buffer */
+#define OPD_NETFREE   KSYM(NET_FREE)  /* (0, ptr) */
+#define OPD_SLEEP_US  KSYM(SLEEP_US)
+#define OPD_USBD_OPEN_PIPE  KSYM(USBD_OPEN_PIPE)
+#define OPD_USBD_CLOSE_PIPE KSYM(USBD_CLOSE_PIPE)
+#define OPD_USBD_SCAN_DESC  KSYM(USBD_SCAN_DESC)
+#define OPD_USBD_CONTROL    KSYM(USBD_CONTROL)
+
+u64 lv2_sym[SYM_N];
 
 static struct mod_state st;
 struct sta mod_sta;
@@ -374,6 +381,10 @@ long mod_cmd(struct rt_ctx *c, struct mbox *m)
 /* Called once by the plugin or app (through MB_CALL) after relocation and cache flush. */
 long mod_init(struct rt_ctx *c)
 {
+	for (int i = 0; i < SYM_N; i++)
+		lv2_sym[i] = RT_SYMS(c)[i];
+	if (!KSYM(TOC))
+		return -22;   /* driver without a symbol table */
 	st.ctx = c;
 	st.rx_pipe = -1;
 	st.tx_pipe = -1;

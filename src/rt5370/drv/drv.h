@@ -1,7 +1,7 @@
 /* WLAN driver payload: kernel USB LDD for the dongles in the ID table (filled by the
  * loader from the module images before loading), a mailbox thread for the module and the
  * PC tools (lv2 peek/poke through webMAN), and an event syscall for the loader.
- * LV2 4.84 CEX only.
+ * Kernel addresses come from the symbol table the loader fills (RT_SYMS_OFF).
  *
  * Who does what: the kernel side stops the module the moment it no longer fits (dongle
  * pulled, a new attach, switched off) because that needs no files. Starting a module
@@ -21,23 +21,7 @@ typedef long long s64;
 #endif
 
 #define K(x) (0x8000000000000000ULL + (x))
-#define OPD_USBD_REGISTER_LDD    K(0x33D918) /* (ldd*) */
-#define OPD_USBD_UNREGISTER_LDD  K(0x33D900) /* (ldd*) */
-#define OPD_USBD_OPEN_PIPE       K(0x33D8E8) /* (dev_id, ep_desc* | 0) -> pipe */
-#define OPD_USBD_CLOSE_PIPE      K(0x33D8D0) /* (pipe) */
-#define OPD_USBD_SCAN_DESC       K(0x33D8B8) /* (dev_id, prev, type) -> desc* */
-#define OPD_USBD_CONTROL         K(0x33D8A0) /* (pipe, setup*, buf, cb, arg) */
-#define USBD_GLOBAL_PTR          K(0x474C10)
-#define OPD_USBD_FIND_DEV        K(0x33C6B8) /* (usbd, dev_id) -> dev */
-#define OPD_USBD_IFACE_INFO      K(0x33C6A0) /* (usbd, dev, iface*, &ifnum, &cfg) */
-#define OPD_USBD_SET_CONFIG      K(0x33CB50) /* (usbd, dev, cfg) */
-#define OPD_SLEEP_US             K(0x304E88) /* timer_usleep(us) */
-#define OPD_ALLOC                K(0x5122C0) /* alloc(size, pool) */
-#define OPD_THREAD_CREATE        K(0x512370) /* (u64 *id, entry_opd, arg, prio, stack, flags, name) */
-#define OPD_THREAD_EXIT          K(0x512380) /* (val) */
-#ifndef LV2_TOC
-#define LV2_TOC                  K(0x34FBB0)
-#endif
+#include "syms.h"
 #define LV2_POOL 0x27
 
 #define RT_MAGIC   0x5254353337304B4DULL /* "RT5370KM" */
@@ -49,14 +33,19 @@ typedef long long s64;
  * ended by vidpid 0. module = 1-based index into the loader's module list (sorted file
  * names). Empty table: 148F:5370 as module 1. */
 #define RT_IDS_OFF 0x1600
-#define RT_IDS_MAX 256   /* RT_BIN_SIZE 0x1E00: Cobra payloads stay <= 8 KB */
-#define RT_BIN_SIZE (RT_IDS_OFF + RT_IDS_MAX * 8)
+#define RT_IDS_MAX 256
+/* kernel symbols at payload + RT_SYMS_OFF: SYM_N addresses (syms.h) the loader found for this
+ * firmware (src/rt5370/loader/syms.c). The payload and the module call the kernel only
+ * through them. */
+#define RT_SYMS_OFF 0x1E00
+#define RT_SYMS_MAX 64
+#define RT_BIN_SIZE (RT_SYMS_OFF + RT_SYMS_MAX * 8)   /* 8 KB: larger Cobra payloads froze the console */
+#define RT_SYMS(c) ((const u64 *)((const u8 *)(c) - RT_CTX_OFF + RT_SYMS_OFF))
+#define SYM(c, n) (RT_SYMS(c)[SYM_##n])
 
 /* event syscall: the first free slot of RT_SC_FIRST..RT_SC_LAST (ctx->sc_num) */
 #define RT_SC_FIRST 880
 #define RT_SC_LAST  889
-#define SC_TABLE     K(0x363BE0)
-#define SC_ENOSYS    K(0x33EBF0)   /* OPD every unused slot points to */
 #define RT_SC_WAIT   1   /* (seen) -> ctx->gen; sleeps while gen == seen (and the driver lives) */
 #define RT_SC_NOTIFY 2   /* gen++: wakes the waiter (after changing ctx->enabled, at plugin stop) */
 

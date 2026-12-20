@@ -59,7 +59,7 @@ static u32 dev_module(u8 *base, u32 vidpid)
 long rt_probe(u64 dev_id, u64 *out, u8 *base)
 {
 	struct rt_ctx *c = ctx_of(base);
-	u8 *d = (u8 *)CALL3(OPD_USBD_SCAN_DESC, dev_id, 0, 1); /* device descriptor */
+	u8 *d = (u8 *)CALL3(SYM(c, USBD_SCAN_DESC), dev_id, 0, 1); /* device descriptor */
 	u32 vidpid, mod;
 
 	c->probe_calls++;
@@ -70,17 +70,17 @@ long rt_probe(u64 dev_id, u64 *out, u8 *base)
 	mod = dev_module(base, vidpid);
 	if (!mod || c->attached)
 		return -1;   /* not ours, or another dongle is in use */
-	d = (u8 *)CALL3(OPD_USBD_SCAN_DESC, dev_id, d, 4); /* first interface */
+	d = (u8 *)CALL3(SYM(c, USBD_SCAN_DESC), dev_id, d, 4); /* first interface */
 	if (!d)
 		return -1;
 	/* usbd's own SET_CONFIGURATION after probe failed for this dongle unless
 	 * one was sent before (docs/07); send it here. */
 	{
-		u64 usbd = *(u64 *)USBD_GLOBAL_PTR;
-		u64 dev = (u64)CALL2(OPD_USBD_FIND_DEV, usbd, dev_id);
+		u64 usbd = *(u64 *)SYM(c, USBD_GLOBAL);
+		u64 dev = (u64)CALL2(SYM(c, USBD_FIND_DEV), usbd, dev_id);
 		u32 ifn = 0, cfg = 0;
-		if (dev && CALL5(OPD_USBD_IFACE_INFO, usbd, dev, d, &ifn, &cfg) == 0)
-			c->setcfg_ret = (s32)CALL3(OPD_USBD_SET_CONFIG, usbd, dev, cfg);
+		if (dev && CALL5(SYM(c, USBD_IFACE_INFO), usbd, dev, d, &ifn, &cfg) == 0)
+			c->setcfg_ret = (s32)CALL3(SYM(c, USBD_SET_CONFIG), usbd, dev, cfg);
 	}
 	c->dev_vidpid = vidpid;
 	c->dev_mod = mod;
@@ -112,11 +112,11 @@ static s32 ctrl(struct rt_ctx *c, u32 type, u32 req, u32 value, u32 index, u32 l
 	c->setup[6] = (u8)(len >> 8);   c->setup[7] = (u8)len;
 	c->cb_flag = 0;
 	sync();
-	r = (s32)CALL5(OPD_USBD_CONTROL, c->pipe, c->setup, buf, c->d_cb, c);
+	r = (s32)CALL5(SYM(c, USBD_CONTROL), c->pipe, c->setup, buf, c->d_cb, c);
 	if (r)
 		return r;
 	for (t = 0; t < 20000 && !c->cb_flag; t++) /* at most ~2 s */
-		CALL1(OPD_SLEEP_US, 100);
+		CALL1(SYM(c, SLEEP_US), 100);
 	return c->cb_flag ? 0 : XFER_TIMEOUT;
 }
 
@@ -127,7 +127,7 @@ long rt_attach(u64 dev_id, u8 *base)
 
 	c->attach_calls++;
 	c->dev_id = (u32)dev_id;
-	c->pipe = (s32)CALL2(OPD_USBD_OPEN_PIPE, dev_id, 0);
+	c->pipe = (s32)CALL2(SYM(c, USBD_OPEN_PIPE), dev_id, 0);
 	if (c->pipe < 0)
 		return 0;
 	c->attached = 1;
@@ -167,19 +167,19 @@ long rt_syscall(u64 op, u64 a, u64 b, u8 *base)
 	__atomic_fetch_add(&c->waiters, 1, __ATOMIC_SEQ_CST);
 	/* timer sleep in the kernel, the same as the mailbox thread; no return to user space */
 	while (c->gen == (u32)a && c->sc_num && !c->quit)
-		CALL1(OPD_SLEEP_US, 10000);
+		CALL1(SYM(c, SLEEP_US), 10000);
 	__atomic_fetch_sub(&c->waiters, 1, __ATOMIC_SEQ_CST);
 	return c->gen;
 }
 
 static void hook_syscall(struct rt_ctx *c)
 {
-	volatile u64 *t = (volatile u64 *)SC_TABLE;
+	volatile u64 *t = (volatile u64 *)SYM(c, SC_TABLE);
 	u32 n;
 
 	for (n = RT_SC_FIRST; n <= RT_SC_LAST; n++)
-		if (t[n] == SC_ENOSYS) {
-			c->sc_saved = SC_ENOSYS;
+		if (t[n] == SYM(c, ENOSYS)) {
+			c->sc_saved = SYM(c, ENOSYS);
 			c->sc_num = n;
 			sync();
 			t[n] = (u64)c->d_sys;
@@ -191,7 +191,7 @@ static void hook_syscall(struct rt_ctx *c)
 /* before the payload goes: nobody may enter or still sleep in rt_syscall */
 static void unhook_syscall(struct rt_ctx *t)
 {
-	volatile u64 *tab = (volatile u64 *)SC_TABLE;
+	volatile u64 *tab = (volatile u64 *)SYM(t, SC_TABLE);
 	u32 n = t->sc_num, i;
 
 	if (!n)
@@ -202,7 +202,7 @@ static void unhook_syscall(struct rt_ctx *t)
 		tab[n] = t->sc_saved;
 	sync();
 	for (i = 0; i < 300 && t->waiters; i++)
-		CALL1(OPD_SLEEP_US, 10000);
+		CALL1(SYM(t, SLEEP_US), 10000);
 }
 
 /* The kernel stops the module as soon as it no longer fits; the loader frees the block
@@ -317,18 +317,18 @@ void rt_thread(struct rt_ctx *c, u8 *base)
 			sync();
 			m->done = req;
 		} else {
-			CALL1(OPD_SLEEP_US, 2000);
+			CALL1(SYM(c, SLEEP_US), 2000);
 		}
 	}
 	sync();
 	c->thread_state = 2;
-	CALL1(OPD_THREAD_EXIT, 0);
+	CALL1(SYM(c, THREAD_EXIT), 0);
 }
 
-static void set_desc(u64 *d, u64 code)
+static void set_desc(u64 *d, u64 code, u64 toc)
 {
 	d[0] = code;
-	d[1] = LV2_TOC;
+	d[1] = toc;
 }
 
 long payload_entry(u8 *base, u64 *stubs)
@@ -337,30 +337,30 @@ long payload_entry(u8 *base, u64 *stubs)
 	struct mbox *m;
 
 	c->self = (u64)base;
-	if (c->magic != RT_MAGIC)
-		return -1;
+	if (c->magic != RT_MAGIC || !SYM(c, TOC) || !SYM(c, ALLOC))
+		return -1;   /* no symbol table: the loader did not resolve this firmware */
 	if (c->op == RT_OP_UNREGISTER) {
 		struct rt_ctx *t = (struct rt_ctx *)c->target;
 		unhook_syscall(t);
-		t->unreg_ret = (s32)CALL1(OPD_USBD_UNREGISTER_LDD, t->ldd);
+		t->unreg_ret = (s32)CALL1(SYM(c, USBD_UNREGISTER_LDD), t->ldd);
 		c->result = t->unreg_ret;
 		return 0;
 	}
 	if (c->op != RT_OP_REGISTER)
 		return -1;
-	m = (struct mbox *)CALL2(OPD_ALLOC, MB_SIZE, LV2_POOL);
+	m = (struct mbox *)CALL2(SYM(c, ALLOC), MB_SIZE, LV2_POOL);
 	if (!m) {
 		c->result = -2;
 		return 0;
 	}
 	m->req = m->done = m->count = 0;
 	c->mbox = (u64)m;
-	set_desc(c->d_probe, (u64)base + stubs[0]);
-	set_desc(c->d_attach, (u64)base + stubs[1]);
-	set_desc(c->d_detach, (u64)base + stubs[2]);
-	set_desc(c->d_cb, (u64)base + stubs[3]);
-	set_desc(c->d_thread, (u64)base + stubs[4]);
-	set_desc(c->d_sys, (u64)base + stubs[5]);
+	set_desc(c->d_probe, (u64)base + stubs[0], SYM(c, TOC));
+	set_desc(c->d_attach, (u64)base + stubs[1], SYM(c, TOC));
+	set_desc(c->d_detach, (u64)base + stubs[2], SYM(c, TOC));
+	set_desc(c->d_cb, (u64)base + stubs[3], SYM(c, TOC));
+	set_desc(c->d_thread, (u64)base + stubs[4], SYM(c, TOC));
+	set_desc(c->d_sys, (u64)base + stubs[5], SYM(c, TOC));
 	c->name[0] = 0x7274353337306476ULL; /* "rt5370dv" */
 	c->name[1] = 0;
 	c->tname[0] = 0x7274353337306D62ULL; /* "rt5370mb" */
@@ -371,13 +371,13 @@ long payload_entry(u8 *base, u64 *stubs)
 	c->ldd[3] = (u64)c->d_detach;
 	c->pipe = -1;
 	sync();
-	c->thread_ret = (s32)CALL7(OPD_THREAD_CREATE, &c->thread_id, c->d_thread, c,
+	c->thread_ret = (s32)CALL7(SYM(c, THREAD_CREATE), &c->thread_id, c->d_thread, c,
 	                           (u64)(s64)-0x1D8, 0x4000, 0, c->tname);
 	if (c->thread_ret) {
 		c->result = -3;
 		return 0; /* nothing registered; the app frees mbox and payload */
 	}
-	c->reg_ret = (s32)CALL1(OPD_USBD_REGISTER_LDD, c->ldd);
+	c->reg_ret = (s32)CALL1(SYM(c, USBD_REGISTER_LDD), c->ldd);
 	c->result = c->reg_ret;
 	if (!c->reg_ret)
 		hook_syscall(c);

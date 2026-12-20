@@ -27,27 +27,28 @@ typedef long (*kfn1)(u64);
 #define K7(o, a, b, c, d, e, f, g) ((kfn7)(o))((u64)(a), (u64)(b), (u64)(c), (u64)(d), (u64)(e), (u64)(f), (u64)(g))
 
 /* LV2 4.84 CEX */
-#define FN_EURUS_SEND   K(0xB469C)  /* (cmd, buf, len): jupiter's EurusCom send, hooked */
-#define FN_JUP_TXQ      K(0xB4914)  /* (pkt, chan 0x40/0x20): jupiter's TX enqueue, hooked */
-#define OPD_WL_RESP     K(0x3140B0) /* 0xA6F14 (wlobj): response in wlobj->buf is complete */
-#define OPD_WL_EVENT    K(0x3141B8) /* 0xA7D90 (wlobj, ev[0x40]): queue a module event */
-#define OPD_PKT_ALLOC   K(0x320AA0) /* 0x11E2C4 (0, 0x620, 0) -> netdev packet */
-#define OPD_PKT_FREE    K(0x320A40) /* 0x11DEC4 (0, pkt) */
-#define OPD_PKT_ENQ     K(0x320A28) /* 0x11DEBC (netdev+0x58, pkt): RX queue */
-#define OPD_NETDEV_NOTE K(0x3209E0) /* 0x11DB74 (netdev+0x58, flag, value) */
-#define OPD_NET_ALLOC   K(0x320968) /* 0x11D27C (0, size, 0) */
-#define OPD_NET_FREE    K(0x320920) /* 0x11CF90 (0, ptr) */
-#define PTR_WLOBJ       K(0x4068A8) /* -> WLAN control object (a6c9c/a6f14/a7d90 argument) */
-#define PTR_NETDEV      K(0x4068B0) /* -> WLAN netdev */
-#define LV2_TOC_VALUE   0x800000000034FBB0ULL
-#define INS_LD_R9_TOC   0xE922B720u /* ld r9,-0x48e0(r2): first word of both hooked functions */
+/* kernel symbols (resolved per firmware, values in comments are LV2 4.84 CEX) */
+#define FN_EURUS_SEND   KSYM(EURUS_SEND)  /* 0xB469C (cmd, buf, len): jupiter's EurusCom send, hooked */
+#define FN_JUP_TXQ      KSYM(JUP_TXQ)     /* 0xB4914 (pkt, chan 0x40/0x20): jupiter's TX enqueue, hooked */
+#define OPD_WL_RESP     KSYM(WL_RESP)     /* 0xA6F14 (wlobj): response in wlobj->buf is complete */
+#define OPD_WL_EVENT    KSYM(WL_EVENT)    /* 0xA7D90 (wlobj, ev[0x40]): queue a module event */
+#define OPD_PKT_ALLOC   KSYM(PKT_ALLOC)   /* 0x11E2C4 (0, 0x620, 0) -> netdev packet */
+#define OPD_PKT_FREE    KSYM(PKT_FREE)    /* 0x11DEC4 (0, pkt) */
+#define OPD_PKT_ENQ     KSYM(PKT_ENQ)     /* 0x11DEBC (netdev+0x58, pkt): RX queue */
+#define OPD_NETDEV_NOTE KSYM(NETDEV_NOTE) /* 0x11DB74 (netdev+0x58, flag, value) */
+#define OPD_NET_ALLOC   KSYM(NET_ALLOC)   /* 0x11D27C (0, size, 0) */
+#define OPD_NET_FREE    KSYM(NET_FREE)    /* 0x11CF90 (0, ptr) */
+#define OPD_SLEEP_US    KSYM(SLEEP_US)
+#define OPD_THREAD_CREATE KSYM(THREAD_CREATE)
+#define OPD_THREAD_EXIT KSYM(THREAD_EXIT)
+#define PTR_WLOBJ       KSYM(PTR_WLOBJ)   /* 0x4068A8 -> WLAN control object (a6c9c/a6f14/a7d90 argument) */
+#define PTR_NETDEV      KSYM(PTR_NETDEV)  /* 0x4068B0 -> WLAN netdev */
+#define INS_LD_R9_TOC   0xE9220000u /* ld r9,x(r2): first word of both hooked functions (mask 0xFFFF0000) */
 #define NET_EBUSY       (-0x7FFEFFF6L)
-#define JUP_EV_FWD      K(0xB7E30)  /* in 0xB7E04: "b 0xA7D90", module events -> netctl */
-#define INS_B_EVENT     0x4BFEFF60u
+#define JUP_EV_FWD      KSYM(JUP_EV_FWD)  /* 0xB7E30 in 0xB7E04: "b 0xA7D90", module events -> netctl */
 #define INS_BLR         0x4E800020u
-#define NETDEV_PORT_BR  K(0xA4C5C)  /* in 0xA4BD8: "bne cr7,0xA4EB8" (0x20 port, else gelic) */
-#define INS_BNE_PORT20  0x409E025Cu
-#define OPD_EURUS_CMD   K(0x313978) /* 0xA21B0 (cmd, kbuf, len): path behind syscall 726 */
+#define NETDEV_PORT_BR  KSYM(PORT_BR)     /* 0xA4C5C in 0xA4BD8: "bne cr7,0xA4EB8" (0x20 port, else gelic) */
+#define OPD_EURUS_CMD   KSYM(EURUS_CMD)   /* 0xA21B0 (cmd, kbuf, len): path behind syscall 726 */
 
 #define PKT_FLAGS 0x20  /* netdev packet: u64 flags, data pointer, end pointer */
 #define PKT_DATA  0x30
@@ -128,6 +129,15 @@ __asm__(
 	"	.globl hk_toc_slot\n"
 	"hk_toc_slot:\n"
 	"	.quad 0\n"
+	"	.globl hk_ktoc_slot\n"
+	"hk_ktoc_slot:\n"   /* kernel TOC, restored on the way back */
+	"	.quad 0\n"
+	"	.globl hk_wired_cont\n"
+	"hk_wired_cont:\n"  /* PORT_BR + 4: go on with the cable path */
+	"	.quad 0\n"
+	"	.globl hk_wired_port\n"
+	"hk_wired_port:\n"  /* PORT_BR_TARGET + 4: the port-0x20 path after its "li r4,0x20" (checked) */
+	"	.quad 0\n"
 	"	.globl hk_redirect\n"
 	"hk_redirect:\n"   /* nonzero: send cable-bound packets to the dongle (no cable link) */
 	"	.long 0\n"
@@ -155,16 +165,14 @@ __asm__(
 	"	cmpwi 7,12,0\n"
 	"	li 4,0x10\n"
 	"	bne 7,4f\n"
-	"	lis 12,0x8000\n"     /* keep the cable path: 0xA4C60 */
-	"	sldi 12,12,32\n"
-	"	oris 12,12,0x000A\n"
-	"	ori 12,12,0x4C60\n"
+	"	bl 6f\n"            /* keep the cable path */
+	"6:	mflr 12\n"
+	"	ld 12,(hk_wired_cont-6b)(12)\n"
 	"	mtctr 12\n"
 	"	bctr\n"
-	"4:	lis 12,0x8000\n"
-	"	sldi 12,12,32\n"
-	"	oris 12,12,0x000A\n"
-	"	ori 12,12,0x4EBC\n"
+	"4:	bl 7f\n"
+	"7:	mflr 12\n"
+	"	ld 12,(hk_wired_port-7b)(12)\n"
 	"	mtctr 12\n"
 	"	bctr\n"
 	"	.globl hk_tx_entry\n"
@@ -178,19 +186,18 @@ __asm__(
 	"	bl hk_tx\n"
 	"	nop\n"
 	"3:	addi 1,1,128\n"
+	"	bl 8f\n"
+	"8:	mflr 11\n"
+	"	ld 2,(hk_ktoc_slot-8b)(11)\n"
 	"	ld 0,16(1)\n"
 	"	mtlr 0\n"
-	"	lis 2,0x8000\n"
-	"	sldi 2,2,32\n"
-	"	oris 2,2,0x34\n"
-	"	ori 2,2,0xFBB0\n"
 	"	blr\n");
 extern char hk_cmd_entry[], hk_tx_entry[], hk_wired_entry[];
 extern volatile u32 hk_redirect;
 long hk_cmd(u64 cmd, u64 buf, u64 len) __attribute__((used));
 long hk_tx(u64 pkt, u64 chan) __attribute__((used));
 
-static u32 saved_cmd[7], saved_tx[7];
+static u32 saved_cmd[7], saved_tx[7], saved_ev, saved_br;
 
 static void flush_code(u64 a, unsigned int len)
 {
@@ -224,13 +231,18 @@ static void jump_words(u32 *w, u64 t)
 static int hooks_install(void)
 {
 	volatile u32 *c = (volatile u32 *)FN_EURUS_SEND, *t = (volatile u32 *)FN_JUP_TXQ;
-	if (c[0] != INS_LD_R9_TOC || c[1] != 0x7C601B78u || t[0] != INS_LD_R9_TOC || t[1] != 0x7C661B78u)
-		return -1;   /* not the 4.84 CEX code we expect (or already patched) */
+	if ((c[0] & 0xFFFF0000u) != INS_LD_R9_TOC || c[1] != 0x7C601B78u ||
+	    (t[0] & 0xFFFF0000u) != INS_LD_R9_TOC || t[1] != 0x7C661B78u)
+		return -1;   /* not the code the symbol patterns describe (or already patched) */
 	u64 toc;
 	__asm__ volatile("mr %0,2" : "=r"(toc));
-	extern u64 hk_toc_slot;
+	extern u64 hk_toc_slot, hk_ktoc_slot, hk_wired_cont, hk_wired_port;
 	hk_toc_slot = toc;
+	hk_ktoc_slot = KSYM(TOC);
+	hk_wired_cont = NETDEV_PORT_BR + 4;
+	hk_wired_port = KSYM(PORT_BR_TARGET) + 4;
 	flush_code((u64)&hk_toc_slot, 8);
+	flush_code((u64)&hk_ktoc_slot, 24);
 	u32 w[7];
 	for (int i = 0; i < 7; i++) {
 		saved_cmd[i] = c[i];
@@ -238,7 +250,8 @@ static int hooks_install(void)
 	}
 	/* the internal module keeps reporting its own link state; netctl must only hear ours */
 	volatile u32 *ev = (volatile u32 *)JUP_EV_FWD;
-	if (*ev == INS_B_EVENT) {
+	if ((*ev & 0xFC000003u) == 0x48000000u) {   /* "b <event forward>" */
+		saved_ev = *ev;
 		*ev = INS_BLR;
 		flush_code(JUP_EV_FWD, 4);
 		ns.ev_blocked = 1;
@@ -247,7 +260,9 @@ static int hooks_install(void)
 	write_code(FN_JUP_TXQ, w);
 	volatile u32 *br = (volatile u32 *)NETDEV_PORT_BR;
 	s64 rel = (s64)((u64)hk_wired_entry - NETDEV_PORT_BR);
-	if (*br == INS_BNE_PORT20 && rel > -0x2000000 && rel < 0x2000000) {
+	if ((*br & 0xFFFF0003u) == 0x409E0000u && *(volatile u32 *)KSYM(PORT_BR_TARGET) == 0x38800020u &&
+	    rel > -0x2000000 && rel < 0x2000000) {   /* "bne cr7,..." */
+		saved_br = *br;
 		*br = 0x48000000u | ((u32)rel & 0x03FFFFFCu);
 		flush_code(NETDEV_PORT_BR, 4);
 		ns.wired_hooked = 1;
@@ -264,13 +279,13 @@ static void hooks_remove(void)
 		return;
 	write_code(FN_EURUS_SEND, saved_cmd);
 	if (ns.wired_hooked) {
-		*(volatile u32 *)NETDEV_PORT_BR = INS_BNE_PORT20;
+		*(volatile u32 *)NETDEV_PORT_BR = saved_br;
 		flush_code(NETDEV_PORT_BR, 4);
 		ns.wired_hooked = 0;
 	}
 	write_code(FN_JUP_TXQ, saved_tx);
 	if (ns.ev_blocked) {
-		*(volatile u32 *)JUP_EV_FWD = INS_B_EVENT;
+		*(volatile u32 *)JUP_EV_FWD = saved_ev;
 		flush_code(JUP_EV_FWD, 4);
 		ns.ev_blocked = 0;
 	}
@@ -918,8 +933,8 @@ static void net_thread(u64 arg)
 /* ---- shutdown / reboot: take the driver out of the kernel before LV2 goes down ----
  * sys_sm_shutdown (syscall 379) is what VSH (power button, XMB) and webMAN call. Our entry
  * stops the worker (hooks restored, AP left) and then runs the original. */
-#define SC_SHUTDOWN_SLOT K(0x363BE0 + 379 * 8)
-#define SC_SHUTDOWN_OPD  K(0x303C40)
+#define SC_SHUTDOWN_SLOT (KSYM(SC_TABLE) + 379 * 8)
+#define SC_SHUTDOWN_OPD  KSYM(SHUTDOWN)
 typedef long (*sc3_fn)(u64, u64, u64);
 static u64 sc_saved;
 

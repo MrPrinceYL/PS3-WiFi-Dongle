@@ -2,6 +2,12 @@
 #ifndef RTMOD_H
 #define RTMOD_H
 #define MOD_MAGIC   0x5254354D4F44ULL /* "RT5MOD" */
+/* kernel addresses of this firmware, copied from the driver's symbol table by mod_init
+ * (drv.h RT_SYMS_OFF, resolved by the loader); KSYM(ALLOC) etc. */
+#ifndef __ASSEMBLER__
+extern unsigned long long lv2_sym[];
+#endif
+#define KSYM(n) lv2_sym[SYM_##n]
 #define MOD_VERSION 1
 #define MOD_NLOG    16
 #define MOD_NTX     8       /* bulk-out transfers in flight */

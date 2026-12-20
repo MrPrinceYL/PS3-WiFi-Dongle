@@ -15,9 +15,11 @@
 #endif
 #include "../drv/drv.h"
 #include "../mod/mod.h"
+#include "syms.h"
 
 #define RT_STATE   "/dev_hdd0/tmp/rtprobe.state"        /* "residence uptime" of the driver */
 #define RT_ENABLED "/dev_hdd0/tmp/rtwifi_enabled.txt"   /* "0" = off; missing = on (boot setting) */
+#define RT_SYMFILE "/dev_hdd0/tmp/rtwifi_syms.bin"      /* kernel symbols found for this firmware */
 #define RT_MOD_MAX 16
 #define RT_GONE    0xFFFFFFFFu                          /* rt_wait: the driver is not there */
 
@@ -30,6 +32,8 @@ struct rt_loader {
 	int nmod;                   /* modules found, sorted by file name: index + 1 = ID table value */
 	u64 res;                    /* driver residence, 0 = none */
 	u32 failed_attach;          /* attach whose module failed to start: not again until a new attach */
+	int have_syms;              /* rt_resolve succeeded */
+	struct sym_set syms;        /* kernel symbols of this firmware, handed to the driver */
 };
 
 /* provided by the user of the loader */
@@ -45,6 +49,10 @@ void rt_set_enabled_file(int on);
 u64 rt_uptime_s(void);
 
 int rt_scan(struct rt_loader *L);                     /* -> number of modules */
+/* kernel symbols of the running firmware: cached file, then the 4.84 CEX table, then a full
+ * search of the kernel image; each checked against the kernel. 0, or < 0 when this firmware
+ * is not understood (then the driver is never loaded). */
+int rt_resolve(struct rt_loader *L);
 u64 rt_driver_find(void);                              /* residence of a running driver, or 0 */
 int rt_driver_load(struct rt_loader *L, int enabled);  /* sets L->res */
 int rt_driver_unload(struct rt_loader *L);             /* everything out of the kernel */

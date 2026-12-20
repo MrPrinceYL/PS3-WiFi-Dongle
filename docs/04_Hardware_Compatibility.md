@@ -9,7 +9,7 @@
 
 The lists are `src/rt5370/core/ids_rt5370.h` and `src/rtl8192cu/core/ids.h`; every module image carries its own. The dongle can be swapped while the console runs: pull the old one, then plug in the new one (only one dongle is used at a time).
 
-Console: tested on a CECH-2004B (Slim) with LV2 4.84 CEX. Other models and firmwares are not supported yet (fixed kernel addresses).
+Console: tested on a CECH-2004B (Slim) with LV2 4.84 CEX. Other firmwares: kernel symbols are resolved at load time by masked code patterns (see README, "Firmware"). Only 4.84 CEX has been tested; on a firmware whose code differs too much, the driver refuses to load.
 
 ## Bridge variant
 ### PS3

@@ -211,4 +211,12 @@ Results of the static analysis (read only, details in `docs/05` and `docs/06`):
 - MOD_RX returns the decoded frame (a5 len, a6 rssi dBm, a7 hl | dec<<16); MOD_TX a1 flags (1 ACK, 2 OFDM, 4 FAST, 8 CCMP), a2/a3 PN; MOD_SETKEY a0 pairwise, a2 keyidx, data bssid+key@8. `rtmod.py`/`mlme.py` updated.
 - First console test: RT5370 regression (autostart, connect, ping), then RTL8192CU (`rtmod.py ping probe radio`, `rx5`), then swap and the on/off switch.
 
-Next goal: every CFW PS3 (firmware-independent kernel addresses) and more dongles.
+**Firmware-independent addresses (2026-12-20, NOT tested on the console):**
+- `tools/gen_syms.py` (needs `re/lv2_484CEX.bin`) makes masked code patterns → `src/rt5370/drv/syms.h` (enum `SYM_*`) and `src/rt5370/loader/syms_pat.h`. It checks that each pattern is unique and resolves to the 4.84 address.
+- `loader/syms.c`: `sym_verify` (cache or 4.84 table checked against the kernel, about 300 peeks) and `sym_resolve` (full 8 MB search via syscall 6). Host test: `gcc -O2 -o /tmp/t src/rt5370/loader/test/test_syms.c && /tmp/t re/lv2_484CEX.bin`.
+- The loader writes the table to payload + `RT_SYMS_OFF` 0x1E00 (`RT_BIN_SIZE` now 0x2000). The driver uses `SYM(c, X)`; the module copies the table at `mod_init` into `lv2_sym[]` (`KSYM(X)`).
+- Hooks save the original instructions at runtime and check them masked. The asm stubs take the kernel TOC and jump targets from slots.
+- Cache `/dev_hdd0/tmp/rtwifi_syms.bin`. The plugin guard file also covers the search; when unresolved: notification, no driver.
+- Still 4.84-only: the sniffer payload (syscall 726 hook) and PC tools (`rtctl.py`, `wm_peek.py`). Struct offsets inside the network stack are assumed stable.
+
+Next goal: console test, then more dongles.

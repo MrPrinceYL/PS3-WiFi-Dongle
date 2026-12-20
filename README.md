@@ -72,7 +72,14 @@ See `docs/03_Installation.md`, "Variant 1". In short:
 
 To use another dongle: pull the old one, wait about two seconds, plug in the new one. An XMB notification names the dongle once it is ready.
 
-**Important:** the kernel addresses are currently fixed to LV2 4.84 CEX. On other firmwares the plugin does not load the driver; it checks this first.
+**Firmware:** the driver no longer uses fixed kernel addresses. At start the loader finds the 36 kernel symbols it needs (`src/rt5370/loader/syms.c`):
+1. the result cached for this console (`/dev_hdd0/tmp/rtwifi_syms.bin`), re-checked against the running kernel;
+2. otherwise the LV2 4.84 CEX table, checked the same way;
+3. otherwise a full search of the kernel image for masked code patterns (branch offsets, TOC offsets and address halves masked), generated and checked against 4.84 by `tools/gen_syms.py`.
+
+Every pattern must match exactly once, all functions must share one TOC, and the syscall table must hold the known entries. If anything is missing or ambiguous, the driver is not loaded ("this firmware is not supported"); it never guesses.
+
+Only 4.84 CEX has been tested. Other firmwares (DEX, 4.8x–4.9x) work only if their network and USB code is close enough to 4.84; that is plausible but unverified. The structure offsets used inside the network stack are assumed to be the same.
 
 ## Legal
 

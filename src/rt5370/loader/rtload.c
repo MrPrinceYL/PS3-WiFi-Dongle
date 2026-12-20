@@ -180,6 +180,46 @@ int rt_scan(struct rt_loader *L)
 	return L->nmod;
 }
 
+/* ---- kernel symbols ---- */
+static u64 sym_peek(u64 off)
+{
+	return rt_peek(0x8000000000000000ULL + off);
+}
+
+struct sym_file { u64 magic; u32 hash, n; struct sym_set s; };
+#define SYM_FILE_MAGIC 0x5254535953594D31ULL   /* "RTSYSYM1" */
+
+int rt_resolve(struct rt_loader *L)
+{
+	static struct sym_file f;
+	int r;
+	L->have_syms = 0;
+	if (rt_file_read(RT_SYMFILE, &f, 0, sizeof f) == sizeof f && f.magic == SYM_FILE_MAGIC &&
+	    f.hash == sym_tables_hash() && f.n == SYM_N && sym_verify(sym_peek, &f.s) == 0) {
+		L->syms = f.s;
+		L->have_syms = 1;
+		return 0;   /* the same firmware as last time */
+	}
+	sym_builtin_484(&L->syms);
+	r = sym_verify(sym_peek, &L->syms);
+	if (r) {
+		rt_log("syms: not 4.84 CEX, searching the kernel", (u64)(s64)r);
+		r = sym_resolve(sym_peek, &L->syms);
+		if (r) {
+			rt_log("syms: firmware not supported", (u64)(s64)r);
+			return r;
+		}
+	}
+	rt_log("syms: syscall table", L->syms.sym[SYM_SC_TABLE]);
+	f.magic = SYM_FILE_MAGIC;
+	f.hash = sym_tables_hash();
+	f.n = SYM_N;
+	f.s = L->syms;
+	rt_file_write(RT_SYMFILE, &f, sizeof f);
+	L->have_syms = 1;
+	return 0;
+}
+
 /* ---- driver ---- */
 u64 rt_driver_find(void)
 {
@@ -198,6 +238,8 @@ u64 rt_driver_find(void)
 static int run_driver_op(struct rt_loader *L, u32 op, u64 target, int enabled, u64 *res)
 {
 	char path[192];
+	if (!L->have_syms && rt_resolve(L))
+		return -6;   /* kernel symbols unknown: never run the driver blind */
 	snprintf(path, sizeof path, "%s/rtdrv.bin", L->dir);
 	u8 *buf = memalign(16, RT_BIN_SIZE);
 	if (!buf)
@@ -220,6 +262,8 @@ static int run_driver_op(struct rt_loader *L, u32 op, u64 target, int enabled, u
 			t[2 * k + 1] = i + 1;
 		}
 	t[2 * k] = 0;
+	_Static_assert(SYM_N <= RT_SYMS_MAX, "symbol table");
+	memcpy(buf + RT_SYMS_OFF, L->syms.sym, sizeof L->syms.sym);
 	*res = 0;
 	s64 r = run_payload(buf, RT_BIN_SIZE, res);
 	free(buf);
@@ -348,7 +392,7 @@ static int module_start(struct rt_loader *L, u32 slot, u32 attach)
 		return -1;
 	}
 	int err;
-	u64 base = mb_call(mb, OPD_ALLOC, sz, LV2_POOL, &err);
+	u64 base = mb_call(mb, L->syms.sym[SYM_ALLOC], sz, LV2_POOL, &err);
 	rt_log("mod: alloc", base);
 	if (err || !base || !lv2_addr_ok(base) || !lv2_addr_ok(base + sz)) {
 		free(img);
