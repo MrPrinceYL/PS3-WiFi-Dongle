@@ -20,7 +20,8 @@ unsigned int sta_rx_self, sta_self_fc, sta_last_deauth;
 static const u8 rates_ie[] = {1, 8, 0x82, 0x84, 0x8b, 0x96, 0x0c, 0x12, 0x18, 0x24, 50, 4, 0x30, 0x48, 0x60, 0x6c};
 static const u8 llc_snap[6] = {0xaa, 0xaa, 0x03, 0, 0, 0};
 static const u8 bcast[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
-static u8 txb[2400];
+/* one frame: the largest is a data frame from a netdev packet (0x620 bytes) - 14 + 32 */
+static u8 txb[1600];
 
 static int eq(const u8 *a, const u8 *b, unsigned int n)
 {

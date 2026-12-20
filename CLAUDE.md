@@ -120,6 +120,15 @@ bash tools/ps3deploy.sh 2          # PKG=1 bash tools/ps3deploy.sh 2  → full P
 - In Windows programs (curl, python) use `E:/` paths, not `/e/` paths.
 
 ## Test sequence (PC)
+Console test after the offline work (one step at a time, stops at the first deviation, says when a hand is needed):
+```bash
+python tools/console_test.py pre       # state, nothing changed
+python tools/console_test.py deploy    # bins + plugin + app PKG (new driver layout), clears the symbol cache
+#   restart the console (by hand or webMAN; the old module has the shutdown hook)
+python tools/console_test.py boot      # symbols from the 4.84 table, driver, module, connection
+python tools/console_test.py swap      # RT5370 <-> RTL8192CU by hand
+python tools/console_test.py toggle    # off/on in the app by hand
+```
 ```bash
 python tools/rtmod.py ping fw probe radio            # firmware, chip, radio on
 python tools/rtmod.py mac ch1 rx5 preq1 log          # receive, probe request
@@ -209,7 +218,8 @@ Results of the static analysis (read only, details in `docs/05` and `docs/06`):
 - **Plugin:** loads the driver at boot also when switched off (enabled from the file), sets `ctx->daemon`, then loops `rt_sync` + `rt_wait` (no polling, no file I/O). Guard file around driver load and every module start (fail-safe as before).
 - **App:** with the plugin active it only flips `ctx->enabled` (+ file); otherwise loads/unloads the driver itself (no hot-swap then).
 - MOD_RX returns the decoded frame (a5 len, a6 rssi dBm, a7 hl | dec<<16); MOD_TX a1 flags (1 ACK, 2 OFDM, 4 FAST, 8 CCMP), a2/a3 PN; MOD_SETKEY a0 pairwise, a2 keyidx, data bssid+key@8. `rtmod.py`/`mlme.py` updated.
-- First console test: RT5370 regression (autostart, connect, ping), then RTL8192CU (`rtmod.py ping probe radio`, `rx5`), then swap and the on/off switch.
+- First console test: `tools/console_test.py` (see "Test sequence"): RT5370 regression first, then swap to RTL8192CU, then the on/off switch.
+- Module memory (2026-12-20): rtmod 0x1f9a0, rtlmod 0x1e6dc (limit 0x1FF00); sta.c `txb` is 1600 bytes (largest frame: netdev packet 0x620 - 14 + 32), packet log 32 entries.
 
 **Firmware-independent addresses (2026-12-20, NOT tested on the console):**
 - `tools/gen_syms.py` (needs `re/lv2_484CEX.bin`) makes masked code patterns → `src/rt5370/drv/syms.h` (enum `SYM_*`) and `src/rt5370/loader/syms_pat.h`. It checks that each pattern is unique and resolves to the 4.84 address.

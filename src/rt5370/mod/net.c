@@ -633,7 +633,7 @@ static void tx_checksum(u8 *f, u32 len, u32 pflags)
 }
 
 /* packet log for diagnosis: protocol, ports and size only, no payload */
-#define PLOG_N 64
+#define PLOG_N 32
 struct plog { u8 dir, proto; u16 len, type, sport, dport; u8 tflags, bcast; u32 ms; };
 static struct plog plog[PLOG_N];
 static u32 plog_n;
