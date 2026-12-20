@@ -6,7 +6,6 @@ import rtmod
 from wlankey import passphrase
 from rtmod import mcmd, MOD_TX, MOD_RX, MOD_PROBE
 MOD_SETKEY = 0x10B
-WCID_AP = 33
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LLC_EAPOL = b'\xaa\xaa\x03\x00\x00\x00\x88\x8e'
@@ -35,8 +34,7 @@ def rx(fc, mask, ms, want=None):
         r, a, out, dt = mcmd(MOD_RX, (max(50, int((end - time.time()) * 1000)), fc, mask), rlen=0x200, timeout=10)
         if r:
             return None
-        mpdu = (struct.unpack_from('<I', out, 4)[0] >> 16) & 0xFFF
-        fr = out[20:20 + mpdu]
+        fr = out[:a[5]]
         if fr[4:10] == want:
             return fr
     return None
@@ -162,8 +160,9 @@ def handshake(me, bssid, ssid, rsn_ie):
     print(f'GTK: id {gtk_id if gtk else None} len {len(gtk) if gtk else 0}')
     eapol_tx(me, bssid, k3[0], 0x030a, k3[9:17], b'\0' * 32, b'', kck)
     print(f'4/4 sent: handshake complete in {time.time() - t0:.1f} s')
-    print('set pairwise key', mcmd(MOD_SETKEY, (1, WCID_AP, 0), bssid + b'\0\0' + tk)[0])
-    print('set group key', mcmd(MOD_SETKEY, (0, 0, gtk_id), b'\xff' * 6 + b'\0\0' + gtk[:16])[0])
+    # MOD_SETKEY: a0 pairwise, a2 key index; data bssid (8 bytes) + key
+    print('set pairwise key', mcmd(MOD_SETKEY, (1, 0, 0), bssid + b'\0\0' + tk)[0])
+    print('set group key', mcmd(MOD_SETKEY, (0, 0, gtk_id), bssid + b'\0\0' + gtk[:16])[0])
     arp_test(me, bssid)
 
 
@@ -174,28 +173,20 @@ def arp_test(me, bssid, pn0=1):
     body = b'\xaa\xaa\x03\x00\x00\x00\x08\x06' + arp
     for pn in range(pn0, pn0 + 3):
         fr = hdr(0x4108, bssid, me, b'\xff' * 6) + body        # ToDS | Protected
-        iv = pn & 0xFF | (pn >> 8 & 0xFF) << 8 | 0x20 << 24     # PN0 PN1 rsvd keyid/ExtIV
-        eiv = pn >> 16 & 0xFFFFFFFF
-        r = mcmd(MOD_TX, (len(fr), 1, WCID_AP, iv, eiv), fr)[0]
+        # MOD_TX: a1 flags (ACK 1, CCMP 8), a2/a3 PN high/low; the backend builds the CCMP header
+        r = mcmd(MOD_TX, (len(fr), 1 | 8, pn >> 32, pn & 0xFFFFFFFF), fr)[0]
         print(f'tx encrypted ARP pn {pn}: {r}')
         end = time.time() + 2
         while time.time() < end:
             r, a, out, dt = mcmd(MOD_RX, (1000, 0x08, 0x0C), rlen=0x200, timeout=10)
             if r:
                 break
-            plen = struct.unpack_from('<I', out, 0)[0] & 0xFFFF
-            w0 = struct.unpack_from('<I', out, 4)[0]
-            mpdu = (w0 >> 16) & 0xFFF
-            rxd = struct.unpack_from('<I', out, 4 + plen)[0] if 4 + plen + 4 <= len(out) else 0
-            fr = out[20:20 + mpdu]
+            fr = out[:a[5]]
+            hl, dec = a[7] & 0xFFFF, bool(a[7] >> 16)   # hl: offset of the payload (after any CCMP header)
             if fr[4:10] != me and fr[4:10] != b'\xff' * 6:
                 continue
-            hl = 26 if fr[0] & 0x80 else 24
-            if rxd & 0x4000 and hl % 4:
-                hl += 2
             llc = fr[hl:hl + 8]
-            print(f'  rx data fc {fr[0] | fr[1] << 8:04x} to {fr[4:10].hex(":")} wcid {w0 & 0xff} rxd {rxd:#x} '
-                  f'decrypted {bool(rxd & 0x10000)} cipher_err {(rxd >> 9) & 3} llc {llc.hex()}')
+            print(f'  rx data fc {fr[0] | fr[1] << 8:04x} to {fr[4:10].hex(":")} decrypted {dec} llc {llc.hex()}')
             if llc[6:8] == b'\x08\x06' and fr[hl + 8 + 7] == 2:
                 a = fr[hl + 8:]
                 print(f'  ARP reply: {".".join(map(str, a[14:18]))} is at {a[8:14].hex(":")}')

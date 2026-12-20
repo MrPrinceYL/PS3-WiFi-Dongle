@@ -11,7 +11,7 @@ make -C /mnt/e/PS3-Wifi/src/rt5370/drv
 cp /mnt/e/PS3-Wifi/src/rt5370/drv/payload.bin $S/app/pkgfiles/USRDIR/rtdrv.bin
 cp /mnt/e/PS3-Wifi/fw/ralink/rt2870.bin $S/app/pkgfiles/USRDIR/rt2870.bin
 make -C /mnt/e/PS3-Wifi/src/rt5370/mod
-cp /mnt/e/PS3-Wifi/src/rt5370/mod/rtmod.bin $S/app/pkgfiles/USRDIR/rtmod.bin
+cp /mnt/e/PS3-Wifi/src/rt5370/mod/rtmod.bin /mnt/e/PS3-Wifi/src/rt5370/mod/rtlmod.bin $S/app/pkgfiles/USRDIR/
 rm -f $S/app/pkgfiles/USRDIR/rtprobe.bin
 make -C $S/app pkg
 mkdir -p /mnt/e/PS3-Wifi/build

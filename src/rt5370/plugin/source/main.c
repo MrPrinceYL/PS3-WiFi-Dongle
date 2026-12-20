@@ -1,8 +1,10 @@
 /*
- * rtwifi: VSH plugin (Cobra boot_plugins.txt) that loads the RT5370 USB WLAN driver
- * quietly once the XMB is up. It does what the EURUSNIF0 app does on its first start:
- * rtdrv.bin through Cobra RUN_PAYLOAD_DYNAMIC, firmware into the mailbox, rtmod.bin
- * relocated into a kernel block, module init. The app stays the on/off switch.
+ * rtwifi: VSH plugin (Cobra boot_plugins.txt) that loads the USB WLAN driver quietly once
+ * the XMB is up (rtdrv.bin through Cobra RUN_PAYLOAD_DYNAMIC, with the dongle ID table)
+ * and then follows the dongle: every second it reads the driver state and loads the
+ * module that fits the attached dongle (rtmod.bin RT5370, rtlmod.bin RTL8192CU), unloads
+ * it when the dongle is pulled and reloads on a new attach. So dongles can be swapped
+ * while the console runs. The app stays the on/off switch.
  *
  * Fail-safe: a guard file exists while a load runs. If a boot finds it, the last load
  * did not finish (hang, power cut): the driver is switched off instead of retried.
@@ -20,6 +22,7 @@
 #define SNIFFER_HOST_TYPES /* u8..u64 come from ppu-types.h */
 #include "drv.h"
 #include "mod.h"
+#include "devices.h"
 
 SYS_MODULE_INFO(rtwifi, 0, 1, 0);
 SYS_MODULE_START(plugin_start);
@@ -30,11 +33,11 @@ SYS_MODULE_STOP(plugin_stop);
 #define RT_ENABLED "/dev_hdd0/tmp/rtwifi_enabled.txt"   /* "0" = off; missing = on */
 #define RT_GUARD   "/dev_hdd0/tmp/rtwifi_boot.txt"
 #define RT_LOG     "/dev_hdd0/tmp/rtwifi_plugin.txt"
+#define RT_BUSY    "/dev_hdd0/tmp/rtwifi_busy.txt"   /* the app is (un)loading */
 #define SC_TABLE_726  0x8000000000363BE0ULL + 726 * 8
 #define OPD_SC726     0x8000000000320DA0ULL
 #define SC8_RUN_PAYLOAD_DYNAMIC    0x6CE1
 #define SC8_UNLOAD_PAYLOAD_DYNAMIC 0x6CE3
-#define RT_BIN_SIZE (RT_CTX_OFF + RT_CTX_SIZE)
 #define MODIMG_MAGIC 0x52544D4F44494D47ULL /* "RTMODIMG" */
 struct modimg { u64 magic; u32 img_size, mem_size, nrel, header_off; u64 reserved; };
 
@@ -164,10 +167,21 @@ static int poke_firmware(u64 mbox)
 	return r;
 }
 
-static int load_module(u64 ctx, u64 mb)
+static const char *module_file(u32 kind)
 {
+	return kind == RT_KIND_RTL8192C ? DIR "/rtlmod.bin" : DIR "/rtmod.bin";
+}
+
+static const char *kind_name(u32 kind)
+{
+	return kind == RT_KIND_RTL8192C ? "Realtek RTL8192CU" : "Ralink RT5370";
+}
+
+static int load_module(u64 ctx, u64 mb, u32 kind, u32 attach_calls)
+{
+	const char *path = module_file(kind);
 	struct modimg h;
-	if (file_read(DIR "/rtmod.bin", &h, 0, sizeof h) != sizeof h || h.magic != MODIMG_MAGIC ||
+	if (file_read(path, &h, 0, sizeof h) != sizeof h || h.magic != MODIMG_MAGIC ||
 	    h.img_size > h.mem_size || h.mem_size >= 0x100000 || h.header_off + 48 > h.img_size || h.nrel >= 0x10000)
 		return -1;
 	u32 sz = (h.mem_size + 7) & ~7U;
@@ -175,8 +189,8 @@ static int load_module(u64 ctx, u64 mb)
 	if (!img)
 		return -1;
 	memset(img, 0, sz);
-	if (file_read(DIR "/rtmod.bin", img, sizeof h, h.img_size) != (long)h.img_size ||
-	    file_read(DIR "/rtmod.bin", img + sz, sizeof h + h.img_size, 4 * h.nrel) != (long)(4 * h.nrel)) {
+	if (file_read(path, img, sizeof h, h.img_size) != (long)h.img_size ||
+	    file_read(path, img + sz, sizeof h + h.img_size, 4 * h.nrel) != (long)(4 * h.nrel)) {
 		free(img);
 		return -1;
 	}
@@ -215,13 +229,31 @@ static int load_module(u64 ctx, u64 mb)
 		unload_payload(base);
 		return -6;
 	}
+	poke(ctx + offsetof(struct rt_ctx, mod_kind), (u64)kind << 32 | attach_calls);   /* mod_kind, mod_attach */
 	poke(ctx + offsetof(struct rt_ctx, mod_base), base);
 	poke(ctx + offsetof(struct rt_ctx, mod_cmd), cmd);
 	return 0;
 }
 
-/* driver already resident (loaded by the app or an earlier start of this plugin)? */
-static int driver_loaded(void)
+/* Detaches the module from the driver and frees it unless a USB transfer still points
+ * into it (then 1: try again later). The header is at offset 0 in every module image. */
+static int unload_module(u64 ctx, u64 mb, u64 base)
+{
+	poke(ctx + offsetof(struct rt_ctx, mod_cmd), 0);
+	if (peek(base) != MOD_MAGIC)
+		return -2;
+	int err;
+	s64 r = (s64)mb_call(mb, peek(base + 32), ctx, 0, &err);
+	lg("mod: exit", (u64)r);
+	if (err || r)
+		return 1;
+	poke(ctx + offsetof(struct rt_ctx, mod_base), 0);
+	unload_payload(base);
+	return 0;
+}
+
+/* residence of the resident driver, 0 if none (loaded by the app or by this plugin) */
+static u64 driver_residence(void)
 {
 	char s[40] = {0};
 	if (file_read(RT_STATE, s, 0, sizeof s - 1) <= 0)
@@ -229,7 +261,19 @@ static int driver_loaded(void)
 	u64 res = 0;
 	for (char *p = s; (*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'f'); p++)
 		res = res << 4 | (u64)(*p <= '9' ? *p - '0' : *p - 'a' + 10);
-	return lv2_addr_ok(res) && peek(res + RT_CTX_OFF) == RT_MAGIC;
+	return lv2_addr_ok(res) && peek(res + RT_CTX_OFF) == RT_MAGIC ? res : 0;
+}
+
+/* the driver's ID table: every dongle of devices.h with the module kind it needs */
+static void fill_ids(u8 *buf)
+{
+	u32 *t = (u32 *)(buf + RT_IDS_OFF);
+	int n = 0;
+	for (const struct rt_dev_id *d = rt_dev_ids; d->vid && n < RT_IDS_MAX - 1; d++, n++) {
+		t[2 * n] = (u32)d->vid << 16 | d->pid;
+		t[2 * n + 1] = d->kind;
+	}
+	t[2 * n] = 0;
 }
 
 static int load_driver(void)
@@ -245,15 +289,15 @@ static int load_driver(void)
 	c0->magic = RT_MAGIC;
 	c0->op = RT_OP_REGISTER;
 	c0->target = 0;
+	fill_ids(buf);
 	u64 res = 0;
 	s64 r = run_payload(buf, RT_BIN_SIZE, &res);
 	free(buf);
 	lg("drv: residence", res);
 	if (!((r == 0 || r == 1) && res))
 		return -3;
-	u64 ctx = res + RT_CTX_OFF;
 	struct rt_ctx c;
-	peek_ctx(ctx, &c);
+	peek_ctx(res + RT_CTX_OFF, &c);
 	if (c.result != 0) {
 		lg("drv: result", (u64)(s64)c.result);
 		if (!(c.thread_ret == 0 && c.thread_state == 1)) {
@@ -266,10 +310,50 @@ static int load_driver(void)
 	char st[48];
 	int n = snprintf(st, sizeof st, "%llx %llu\n", (unsigned long long)res, (unsigned long long)uptime_s());
 	file_write(RT_STATE, st, n);
-	lg("fw", (u64)(s64)poke_firmware(c.mbox));
-	int m = load_module(ctx, c.mbox);
-	lg("module", (u64)(s64)m);
-	return m ? -5 : 0;
+	return 0;
+}
+
+/* ---- dongle changes: the module that fits the attached dongle, reloaded on every new attach ---- */
+static int exit_fails;
+
+static void sync_module(u64 res)
+{
+	u64 ctx = res + RT_CTX_OFF;
+	struct rt_ctx c;
+	peek_ctx(ctx, &c);
+	if (c.magic != RT_MAGIC || c.thread_state != 1)
+		return;
+	u32 want = c.attached ? c.dev_kind : 0;
+	u32 have = c.mod_base ? (c.mod_kind ? c.mod_kind : RT_KIND_RT2800) : 0;   /* 0: loaded by an old app */
+	if (have && (want != have || c.mod_attach != c.attach_calls)) {
+		/* dongle pulled, another plugged in, or the same one again: the module brings up only
+		 * the dongle it found at its start, so it goes and a fresh one comes */
+		lg("dongle change: unload, vidpid", c.dev_vidpid);
+		int r = unload_module(ctx, c.mbox, c.mod_base);
+		if (r == 1 && ++exit_fails < 5)
+			return;   /* a transfer is still pending: next round */
+		if (r == 1) {
+			/* never freed: leave the block in memory (a late callback lands there safely) */
+			poke(ctx + offsetof(struct rt_ctx, mod_base), 0);
+			lg("module left in memory", c.mod_base);
+		}
+		exit_fails = 0;
+		if (!want)
+			vshNotify("USB Wi-Fi: dongle removed");
+		return;   /* the new module follows in the next round */
+	}
+	if (!have && want) {
+		file_write(RT_GUARD, "1", 1);
+		if (want == RT_KIND_RT2800)
+			lg("fw", (u64)(s64)poke_firmware(c.mbox));
+		int r = load_module(ctx, c.mbox, want, c.attach_calls);
+		sysLv2FsUnlink(RT_GUARD);
+		lg("module", (u64)(s64)r);
+		char msg[80];
+		snprintf(msg, sizeof msg, r ? "USB Wi-Fi: %s - module load error" : "USB Wi-Fi: %s active", kind_name(want));
+		vshNotify(msg);
+		file_write(RT_LOG, logbuf, loglen);
+	}
 }
 
 static int pause_ms(vsh_plugin_thread *t, u32 ms)
@@ -279,13 +363,19 @@ static int pause_ms(vsh_plugin_thread *t, u32 ms)
 	return !vshPluginShouldStop(t);
 }
 
+static int enabled(void)
+{
+	char en = '1';
+	file_read(RT_ENABLED, &en, 0, 1);
+	return en != '0';
+}
+
 static void run(vsh_plugin_thread *t)
 {
 	if (!pause_ms(t, 15000))   /* let the XMB and webMAN finish starting */
 		return;
-	char en = '1';
-	file_read(RT_ENABLED, &en, 0, 1);
-	if (en == '0') {
+	sysLv2FsUnlink(RT_BUSY);   /* left over from an app run before the reboot */
+	if (!enabled()) {
 		lg("disabled", 0);
 	} else if (file_exists(RT_GUARD)) {
 		/* the load during the last boot never finished: do not try again by itself */
@@ -295,16 +385,29 @@ static void run(vsh_plugin_thread *t)
 		vshNotify("USB Wi-Fi driver: last start failed, switched off");
 	} else if (peek(SC_TABLE_726) != OPD_SC726) {
 		lg("not LV2 4.84 CEX or syscall 6 missing", peek(SC_TABLE_726));
-	} else if (driver_loaded()) {
+		file_write(RT_LOG, logbuf, loglen);
+		return;
+	} else if (driver_residence()) {
 		lg("already loaded", 0);
 	} else {
 		file_write(RT_GUARD, "1", 1);
 		int r = load_driver();
 		sysLv2FsUnlink(RT_GUARD);
 		lg("load", (u64)(s64)r);
-		vshNotify(r ? "USB Wi-Fi driver: load error" : "USB Wi-Fi driver active");
+		if (r)
+			vshNotify("USB Wi-Fi driver: load error");
 	}
 	file_write(RT_LOG, logbuf, loglen);
+	/* from here on: follow the dongle (plug, unplug, swap) while the driver is on */
+	while (pause_ms(t, 1000)) {
+		if (!enabled() || file_exists(RT_BUSY))
+			continue;   /* switched off, or the app is loading/unloading right now */
+		u64 res = driver_residence();
+		if (res)
+			sync_module(res);
+		if (loglen > (int)sizeof logbuf - 160)
+			loglen = 0;
+	}
 }
 
 int plugin_start(size_t args, void *argp)

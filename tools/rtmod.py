@@ -19,10 +19,13 @@ def probe_req(ch):
         r, a, out, dt = mcmd(MOD_RX, (300, 0x50, 0xFC), rlen=0x200, timeout=10)
         if r:
             print(f'  no probe response ({r})'); break
-        mpdu = (struct.unpack_from('<I', out, 4)[0] >> 16) & 0xFFF
-        fr = out[20:20 + mpdu]
+        fr = out[:a[5]]   # MOD_RX: decoded 802.11 frame, a5 len, a6 rssi (dBm), a7 hl | decrypted << 16
         ssid = fr[38:38 + fr[37]] if fr[36] == 0 else b''
-        print(f'  probe-resp to {fr[4:10].hex(":")} from {fr[10:16].hex(":")} ssid {ssid!r} rssi {out[12]}')
+        print(f'  probe-resp to {fr[4:10].hex(":")} from {fr[10:16].hex(":")} ssid {ssid!r} rssi {s32(a[6])} dBm')
+
+
+def s32(v):
+    return v - (1 << 32) if v & 0x80000000 else v
 
 
 def mcmd(cmd, args=(), data=b'', rlen=0, timeout=60.0):
@@ -35,8 +38,8 @@ def show_log():
     r, a, st, _ = mcmd(MOD_STATE, rlen=0x800)
     nlog = struct.unpack_from('>I', st, 16)[0]
     base = 0x50  # offsetof(struct mod_state, log)
-    for i in range(max(0, nlog - 32), nlog):
-        o = base + (i % 32) * 48
+    for i in range(max(0, nlog - 16), nlog):  # MOD_NLOG
+        o = base + (i % 16) * 48
         lvl, va, vb = struct.unpack_from('>iII', st, o)
         txt = st[o + 12:o + 48].split(b'\0')[0].decode(errors='replace')
         print(f'  log[{i}] {"?IWE"[lvl & 3]} {txt} {va:#x} {vb:#x}')
@@ -48,13 +51,12 @@ def rx(count):
         if r:
             print(f'rx: ret {r}'); continue
         n = a[5]
-        mpdu = (struct.unpack_from('<I', out, 4)[0] >> 16) & 0xFFF
-        fr = out[20:20 + mpdu]
+        fr = out[:n]
         fc = fr[0] | fr[1] << 8
         info = ''
         if fc & 0xFC == 0x80 and len(fr) > 38 and fr[36] == 0:
             info = f'beacon {fr[16:22].hex(":")} ssid {fr[38:38 + fr[37]]!r}'
-        print(f'rx {n} B mpdu {mpdu} fc {fc:04x} rssi {out[12]} {info}')
+        print(f'rx {n} B fc {fc:04x} rssi {s32(a[6])} dBm {info}')
 
 
 if __name__ == '__main__':

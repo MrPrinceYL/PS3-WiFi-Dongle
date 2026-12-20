@@ -1,5 +1,5 @@
 /*
- * Network-stack binding: the RT5370 station takes the place of the internal WLAN
+ * Network-stack binding: the dongle station takes the place of the internal WLAN
  * module (054C:036F) behind the LV2 jupiter_wlan driver. XMB, netctl, games and PSN
  * keep talking to "ios:net"; only the USB side of jupiter is replaced:
  *  - EurusCom commands (syscall 726 -> 0xA6C9C -> 0xB469C) are answered by the worker
@@ -10,8 +10,8 @@
  * 0xB469C and 0xB4914 get a 7-instruction jump to the stubs below; removed on stop.
  * Layouts and codes: docs/05_Ghidra_LV2_Network.md, docs/06, docs/08. LV2 4.84 CEX only.
  */
-#include "../core/linux_shim.h"
-#include "../core/rt5370_core.h"
+#include "../core/types.h"
+#include "../core/hw.h"
 #include "../drv/drv.h"
 #include "mod.h"
 #include "../core/sta.h"
@@ -100,7 +100,7 @@ static u8 tgt_ssid[32], tgt_ssid_len, tgt_ch;
 static char tgt_pass[65];
 
 #define NBSS 12
-static struct rt5370_bss *bss;   /* NBSS entries, allocated with txr */
+static struct scan_bss *bss;   /* NBSS entries, allocated with txr */
 static u8 stack_mac[6];
 static volatile u32 stack_mac_new;   /* hk_tx saw a source MAC other than ours */
 static u64 rx_pkt;  /* netdev packet waiting to be filled by the next received frame */
@@ -373,9 +373,8 @@ static void reply(u8 *b, u64 len, u32 cmd, const u8 *pl, u32 plen)
 	b[8] = 0xdc; b[9] = 0x3c; b[10] = 0x01; b[11] = 0xc0;
 }
 
-static unsigned int quality(s8 rssi)
+static unsigned int quality(s8 dbm)
 {
-	int dbm = -12 - (int)(u8)rssi;     /* rt2800_agc_to_rssi without EEPROM offset / LNA gain */
 	int q = 2 * (dbm + 100);           /* -50 dBm and better = 100 % */
 	return q < 0 ? 0 : q > 100 ? 100 : (unsigned int)q;
 }
@@ -390,10 +389,10 @@ static u32 scan_results(u8 *out, u32 room)
 	for (u32 k = 0; k < ns.nbss; k++) {
 		int best = -1;
 		for (u32 i = 0; i < ns.nbss; i++)
-			if (!used[i] && (best < 0 || (u8)bss[i].rssi < (u8)bss[best].rssi))   /* raw: lower = stronger */
+			if (!used[i] && (best < 0 || bss[i].rssi > bss[best].rssi))
 				best = (int)i;
 		used[best] = 1;
-		const struct rt5370_bss *e = &bss[best];
+		const struct scan_bss *e = &bss[best];
 		u32 sz = 7 + e->blen;
 		if (o + 2 + sz > room)
 			continue;
@@ -436,7 +435,7 @@ static void do_scan(const u8 *ssid, u32 ssid_len, const u8 *ch, u32 nch)
 		ch = all;
 		nch = 13;
 	}
-	ns.nbss = rt5370_scan(&mod_dev, ns.mac, ssid, ssid_len, ch, nch, mod_sta.connected ? 150 : 110,
+	ns.nbss = sta_scan(ns.mac, ssid, ssid_len, ch, nch, mod_sta.connected ? 150 : 110,
 	                      !mod_sta.connected, bss, NBSS);
 	for (u32 i = 0; i < 4; i++)
 		ns.bss_rssi[i] = i < ns.nbss ? bss[i].rssi : 0;
@@ -458,7 +457,7 @@ static void do_connect(void)
 			}
 		}
 	memcpy(mod_sta.me, ns.mac, 6);
-	int r = rt5370_sta_connect(&mod_dev, &mod_sta, tgt_ssid, tgt_ssid_len, tgt_ch ? tgt_ch : 1, tgt_pass);
+	int r = sta_connect(&mod_sta, tgt_ssid, tgt_ssid_len, tgt_ch ? tgt_ch : 1, tgt_pass);
 	ns.conn_ret = r;
 	plog_mark(4, r ? 0xE000 | (u32)(-r & 0xFFF) : 1);
 	u8 z[4] = {0};
@@ -540,7 +539,7 @@ static void do_cmd(void)
 		act = ACT_CONNECT;
 		break;
 	case EC_DISASSOC:
-		rt5370_sta_disconnect(&mod_dev, &mod_sta);
+		sta_disconnect(&mod_sta);
 		reply(b, len, cmd, pl, plen);
 		break;
 	default:              /* acknowledge anything else unchanged */
@@ -633,7 +632,7 @@ static void plog_add(u8 dir, const u8 *f, u32 len)
 	e->dir = dir;
 	e->len = (u16)len;
 	e->bcast = f[0] & 1;
-	e->ms = (u32)(rt5370_time_us() / 1000);
+	e->ms = (u32)(os_time_us() / 1000);
 	if (len < 14)
 		return;
 	e->type = (u16)(f[12] << 8 | f[13]);
@@ -664,7 +663,7 @@ static void plog_mark(u8 dir, u32 v)
 	memset(e, 0, sizeof *e);
 	e->dir = dir;
 	e->sport = (u16)v;
-	e->ms = (u32)(rt5370_time_us() / 1000);
+	e->ms = (u32)(os_time_us() / 1000);
 }
 
 /* gelic (cable) link: lv1_net_control(bus, dev, GET_ETH_PORT_STATUS, port), bit 0 = link up,
@@ -707,7 +706,7 @@ static void redirect_update(void)
 {
 	int l = cable_link();
 	ns.cable = (u32)(l + 1);   /* 0 unknown, 1 down, 2 up */
-	if (rt5370_time_us() < redirect_force_until)
+	if (os_time_us() < redirect_force_until)
 		hk_redirect = mod_sta.connected ? 2 : 0;
 	else
 		hk_redirect = (u32)(mod_sta.connected && l == 0);
@@ -727,7 +726,7 @@ long net_cable_cfg(u64 obj, u64 port, u64 *status)
 void net_force_redirect(u32 ms)
 {
 	cap_n = 0;
-	redirect_force_until = rt5370_time_us() + (u64)ms * 1000;
+	redirect_force_until = os_time_us() + (u64)ms * 1000;
 	hk_redirect = mod_sta.connected ? 2 : 0;
 }
 
@@ -764,7 +763,7 @@ static void tx_drain(void)
 		u32 i = tx_rd;
 		tx_checksum(txr[i].f, txr[i].len, txr[i].pflags);
 		plog_add(txr[i].chan == 0x10 ? 5 : 1, txr[i].f, txr[i].len);
-		if (mod_sta.connected && !rt5370_sta_send_eth(&mod_dev, &mod_sta, txr[i].f, txr[i].len))
+		if (mod_sta.connected && !sta_send_eth(&mod_sta, txr[i].f, txr[i].len))
 			ns.tx_ok++;
 		else
 			ns.tx_err++;
@@ -780,7 +779,7 @@ static void rx_poll(unsigned int ms)
 		return;
 	}
 	u8 *data = *(u8 **)(rx_pkt + PKT_DATA);
-	int n = rt5370_sta_recv_eth(&mod_dev, &mod_sta, data, PKT_SIZE, ms);
+	int n = sta_recv_eth(&mod_sta, data, PKT_SIZE, ms);
 	if (n > 0) {
 		plog_add(2, data, (u32)n);
 		*(u64 *)(rx_pkt + PKT_END) = (u64)data + (u64)n;
@@ -800,16 +799,16 @@ static void rx_poll(unsigned int ms)
 }
 
 /* air statistics of the chip (clear on read) */
-static void hw_stats(void)
+static void air_stats(void)
 {
-	u32 c0 = rt5370_reg_read(&mod_dev, 0x170C);   /* TX_STA_CNT0: beacons << 16 | failed */
-	u32 c1 = rt5370_reg_read(&mod_dev, 0x1710);   /* TX_STA_CNT1: retries << 16 | success */
-	ns.hw_tx_fail += c0 & 0xFFFF;
-	ns.hw_tx_ok += c1 & 0xFFFF;
-	ns.hw_tx_retry += c1 >> 16;
-	ns.rx_self = rt5370_sta_rx_self;
-	ns.self_fc = rt5370_sta_self_fc;
-	ns.last_deauth = rt5370_sta_last_deauth;
+	u32 ok = 0, retry = 0, fail = 0;
+	hw_stats(&ok, &retry, &fail);
+	ns.hw_tx_fail += fail;
+	ns.hw_tx_ok += ok;
+	ns.hw_tx_retry += retry;
+	ns.rx_self = sta_rx_self;
+	ns.self_fc = sta_self_fc;
+	ns.last_deauth = sta_last_deauth;
 }
 
 /* ---- worker ---- */
@@ -823,21 +822,18 @@ static int bring_up(void)
 		K1(OPD_SLEEP_US, 100000);
 	}
 	ns.boot_step = 2;
-	if ((r = rt5370_load_firmware(&mod_dev, ((struct mbox *)ctx->mbox)->fw, 4096)))
+	if ((r = hw_firmware(((struct mbox *)ctx->mbox)->fw, 4096)))
 		return r;
 	ns.boot_step = 3;
-	if ((r = rt5370_probe(&mod_dev)))
+	u32 info[3];
+	if ((r = hw_probe(info)))
 		return r;
 	ns.boot_step = 4;
-	if ((r = rt5370_enable_radio(&mod_dev)))
+	if ((r = hw_radio_on()))
 		return r;
-	/* Linux leaves retries to mac80211 (hardware limit 2). Here the chip does them all: ten
-	 * tries, stepping down from 54 Mbit/s through the fallback table on each one. */
-	u32 rty = rt5370_reg_read(&mod_dev, 0x1344);   /* TX_RTY_CFG */
-	rt5370_reg_write(&mod_dev, 0x1344, (rty & ~0xFFFFu) | 10u << 8 | 10u);
 	/* The stack sends with the internal module's MAC; hk_tx learns it from the first frame
 	 * and the worker then rejoins with it (the AP only accepts the address we joined with). */
-	rt5370_get_eeprom_mac(&mod_dev, ns.mac);
+	hw_get_mac(ns.mac);
 	ns.mac_src = 2;
 	{   /* the stack's own address (netdev+0x3A, set at boot from the hardware) */
 		const u8 *m = (const u8 *)(*(u64 *)PTR_NETDEV + 0x3A);
@@ -846,8 +842,8 @@ static int bring_up(void)
 			ns.mac_src = 4;
 		}
 	}
-	rt5370_set_mac(&mod_dev, ns.mac);
-	rt5370_set_filter(&mod_dev, FIF_ALLMULTI);   /* multicast for the stack (mDNS, SSDP, games) */
+	hw_set_mac(ns.mac);
+	hw_set_filter(HW_FIF_ALLMULTI);   /* multicast for the stack (mDNS, SSDP, games) */
 	/* take the internal module off the AP: it would hold the same MAC the stack uses */
 	static u8 q[0x18] __attribute__((aligned(8)));
 	memset(q, 0, sizeof q);
@@ -883,16 +879,16 @@ static void net_thread(u64 arg)
 			stack_mac_new = 0;
 			memcpy(ns.mac, stack_mac, 6);
 			ns.mac_src = 3;
-			rt5370_set_mac(&mod_dev, ns.mac);
+			hw_set_mac(ns.mac);
 			if (mod_sta.connected) {
-				rt5370_sta_disconnect(&mod_dev, &mod_sta);
+				sta_disconnect(&mod_sta);
 				do_connect();
 			}
 		}
-		if (rt5370_time_us() - last_link > 500000) {
-			last_link = rt5370_time_us();
+		if (os_time_us() - last_link > 500000) {
+			last_link = os_time_us();
 			redirect_update();
-			hw_stats();
+			air_stats();
 		}
 		tx_drain();
 		if (mod_sta.connected)
@@ -902,7 +898,7 @@ static void net_thread(u64 arg)
 	}
 	hooks_remove();
 	if (mod_sta.connected)
-		rt5370_sta_disconnect(&mod_dev, &mod_sta);
+		sta_disconnect(&mod_sta);
 	if (rx_pkt) {
 		K2(OPD_PKT_FREE, 0, rx_pkt);
 		rx_pkt = 0;
@@ -967,7 +963,7 @@ int net_start(struct rt_ctx *c)
 	cq.pending = 0;
 	tx_wr = tx_rd = 0;
 	txr = (struct txslot *)K3(OPD_NET_ALLOC, 0, TXN * sizeof *txr, 0);
-	bss = (struct rt5370_bss *)K3(OPD_NET_ALLOC, 0, NBSS * sizeof *bss, 0);
+	bss = (struct scan_bss *)K3(OPD_NET_ALLOC, 0, NBSS * sizeof *bss, 0);
 	cap = (struct capf *)K3(OPD_NET_ALLOC, 0, CAP_N * sizeof *cap, 0);
 	if (!txr || !bss) {
 		K2(OPD_NET_FREE, 0, txr);

@@ -199,4 +199,13 @@ Results of the static analysis (read only, details in `docs/05` and `docs/06`):
 
 ## Project status
 **RT5370 finished (2026-12-20).** The driver starts automatically and connects the PS3 over the dongle.
-Next goal: every CFW PS3 (firmware-independent kernel addresses) and common USB Wi-Fi dongles, first the Realtek RTL8192CU (`0BDA:8178`, Linux `rtl8xxxu`).
+
+**Multi-dongle (2026-12-20, written offline, NOT tested on the console):**
+- Chip HAL `src/rt5370/core/hw.h` (one backend per module image), platform API `core/os.h` (in `mod.c`). `sta.c`/`net.c` are chip-independent; RSSI is dBm everywhere.
+- `rtmod.bin` = RT5370 (refactored, same register sequence as before), `rtlmod.bin` = RTL8192CU family (`src/rtl8192cu/core/hw_rtl8192cu.c` + generated `rtl8xxxu_ext.c`, firmware TMSC/B embedded via `fw.S`). Both < 0x1FF00.
+- Driver ID table at payload+`RT_IDS_OFF` (0x1200), filled from `drv/devices.h` (`tools/gen_devices.py`) by plugin and app; `rtdrv.bin` is now 0x1A00 bytes. ctx: `dev_vidpid`, `dev_kind`, `mod_kind`, `mod_attach`. One dongle at a time (probe refuses while attached).
+- Plugin keeps running: every 1 s `sync_module()` unloads on detach / new attach / kind change and loads the matching module (RT: rt2870.bin into the mailbox first). Skips while `rtwifi_enabled.txt` = 0 or `/dev_hdd0/tmp/rtwifi_busy.txt` exists (app at work). mod_exit -16 → retry up to 5×, then leave the block.
+- MOD_RX now returns the decoded frame (a5 len, a6 rssi dBm, a7 hl | dec<<16); MOD_TX a1 flags (1 ACK, 2 OFDM, 4 FAST, 8 CCMP), a2/a3 PN; MOD_SETKEY a0 pairwise, a2 keyidx, data bssid+key@8. `rtmod.py`/`mlme.py` updated.
+- First console test: RT5370 regression (autostart, connect, ping), then RTL8192CU (`rtmod.py ping probe radio`, `rx5`), then swap.
+
+Next goal: every CFW PS3 (firmware-independent kernel addresses) and more dongles.

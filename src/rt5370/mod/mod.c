@@ -1,13 +1,15 @@
 /*
- * rt5370 kernel module: the RT5370 core (src/rt5370/core) running inside LV2,
- * loaded by the app into a block the development driver allocated, relocated
- * for that address (tools/mkmod.py) and called through the driver mailbox.
+ * WLAN kernel module: a chip backend (hw.h) with the station and the network binding,
+ * loaded by the plugin or the app into a block the driver allocated, relocated for that
+ * address (tools/mkmod.py) and called through the driver mailbox. Built once per backend:
+ * rtmod.bin (RT5370), rtlmod.bin (RTL8192CU family).
  * Has its own TOC; kernel functions are called by OPD address.
+ * This file is the platform side (os.h): usbd pipes, timing, randomness, mailbox commands.
  */
-#include "../core/linux_shim.h"
-#include "../core/rt5370_core.h"
+#include "../core/types.h"
 #include "../drv/drv.h"
 #include "mod.h"
+#include "../core/hw.h"
 #include "../core/wpa_crypto.h"
 #include "../core/sta.h"
 #include "net.h"
@@ -23,8 +25,7 @@ typedef long (*kfn1)(u64);
 #define OPD_NETFREE  K(0x320920) /* (0, ptr) */
 
 static struct mod_state st;
-struct rt2x00_dev mod_dev;
-struct rt5370_sta mod_sta;
+struct sta mod_sta;
 
 static void xfer_done(s64 result, s64 count, struct mod_xfer *x)
 {
@@ -45,12 +46,11 @@ static int wait_xfer(struct mod_xfer *x, unsigned int ms)
 	return x->done ? 0 : -1;
 }
 
-int rt5370_ctrl(struct rt2x00_dev *d, unsigned int type, unsigned int req, unsigned int value,
-                unsigned int index, void *buf, unsigned int len)
+int os_ctrl(unsigned int type, unsigned int req, unsigned int value, unsigned int index,
+            void *buf, unsigned int len)
 {
 	struct rt_ctx *c = st.ctx;
 	struct mod_xfer *x = &st.ctrl;
-	(void)d;
 	if (!c->attached || c->pipe < 0)
 		return -19;
 	if (len > sizeof st.ctrl_buf)
@@ -75,15 +75,14 @@ int rt5370_ctrl(struct rt2x00_dev *d, unsigned int type, unsigned int req, unsig
 	return 0;
 }
 
-void rt5370_udelay(unsigned int us)
+void os_udelay(unsigned int us)
 {
 	K1(OPD_SLEEP_US, us ? us : 1);
 }
 
-void rt5370_log(struct rt2x00_dev *d, int level, const char *what, unsigned int a, unsigned int b)
+void os_log(int level, const char *what, unsigned int a, unsigned int b)
 {
 	struct mod_log *l = &st.log[st.nlog % MOD_NLOG];
-	(void)d;
 	l->level = level;
 	l->a = a;
 	l->b = b;
@@ -96,12 +95,36 @@ void rt5370_log(struct rt2x00_dev *d, int level, const char *what, unsigned int 
 	st.nlog++;
 }
 
-/* opens the bulk pipe of endpoint address ep (<0 on failure) */
+/* next endpoint descriptor of the device after p (0 = first) */
+static u8 *next_ep(u8 *p)
+{
+	return (u8 *)K3(OPD_USBD_SCAN_DESC, st.ctx->dev_id, p, 5);
+}
+
+int os_endpoints(unsigned char *in_ep, unsigned char *out, int max)
+{
+	int n = 0;
+	u8 *p = 0;
+	*in_ep = 0;
+	for (int i = 0; i < 16 && (p = next_ep(p)); i++) {
+		if ((p[3] & 3) != 2)
+			continue;   /* bulk only */
+		if (p[2] & 0x80) {
+			if (!*in_ep)
+				*in_ep = p[2];
+		} else if (n < max) {
+			out[n++] = p[2] & 0x0F;
+		}
+	}
+	return n;
+}
+
+/* opens the pipe of endpoint address ep (<0 on failure) */
 static s32 open_ep(u8 ep)
 {
 	u8 *p = 0;
 	for (int i = 0; i < 16; i++) {
-		p = (u8 *)K3(OPD_USBD_SCAN_DESC, st.ctx->dev_id, p, 5);
+		p = next_ep(p);
 		if (!p || p[2] == ep)
 			break;
 	}
@@ -110,49 +133,35 @@ static s32 open_ep(u8 ep)
 	return (s32)K3(OPD_USBD_OPEN_PIPE, st.ctx->dev_id, p, 0);
 }
 
-/* TX on bulk-out 0x01: TXINFO + TXWI (4 words) + frame + pad + 4-byte end pad (rt2800usb) */
-static int tx_frame(const u8 *frame, unsigned int len, unsigned int flags, u32 wcid, u32 iv, u32 eiv)
+/* ---- TX ring: up to MOD_NTX bulk-out transfers queue on the pipes; only a slot still in
+ * flight from MOD_NTX frames ago is waited for (as rt2800usb keeps several URBs submitted) */
+unsigned char *os_tx_buf(void)
 {
-	if (len < 10 || len > 2304)
-		return -22;
-	if (st.tx_pipe < 0 && (st.tx_pipe = open_ep(0x01)) < 0)
-		return st.tx_pipe;
-	/* asynchronous: up to MOD_NTX transfers queue on the pipe; only a slot still in flight
-	 * from MOD_NTX frames ago is waited for (as rt2800usb keeps several URBs submitted) */
 	u32 i = st.txq_next;
 	if (st.txq_busy[i]) {
 		if (wait_xfer(&st.txq[i], 1000))
-			return -110;
+			return 0;
 		st.txq_busy[i] = 0;
 		if (st.txq[i].result)
 			st.tx_last_err = st.txq[i].result;
 	}
-	if (!st.txq_buf[i] && !(st.txq_buf[i] = (u8 *)K3(OPD_NETALLOC, 0, MOD_RXBUF, 0)))
-		return -12;
-	u8 *b = st.txq_buf[i];
-	unsigned int pkt = (16 + len + 3) & ~3U;     /* TXWI + frame + pad */
-	unsigned int total = 4 + pkt + 4;
-	if (!(total % 512))
-		total += 4;   /* high speed bulk: a full last packet would leave the device waiting */
-	if (total > MOD_RXBUF)
+	if (!st.txq_buf[i] && !(st.txq_buf[i] = (u8 *)K3(OPD_NETALLOC, 0, OS_TXBUF, 0)))
+		return 0;
+	return st.txq_buf[i];
+}
+
+int os_tx_submit(unsigned int ep, unsigned int len)
+{
+	u32 i = st.txq_next;
+	ep &= 0x0F;
+	if (!st.txq_buf[i] || st.txq_busy[i] || len > OS_TXBUF)
 		return -22;
-	memset(b, 0, total);
-	u32 txinfo = pkt | 1u << 24 /* WIV */ | 2u << 25 /* QSEL EDCA */;
-	u32 w0 = 3u << 8 /* TX_OP backoff */;
-	if (flags & MOD_TX_FAST)
-		w0 |= 1u << 30 | 7u << 16;   /* PHYMODE OFDM, MCS 7 = 54 Mbit/s */
-	else if (flags & MOD_TX_OFDM)
-		w0 |= 1u << 30;              /* OFDM, MCS 0 = 6 Mbit/s */
-	u32 w1 = ((flags & MOD_TX_ACK) ? 1u : 0) | 1u << 1 /* NSEQ: hw sequence */ |
-	         (wcid ? (wcid & 0xFF) : 0xFFu) << 8 | (u32)len << 16 | 1u << 28 /* PACKETID */;
-	u32 words[5] = {txinfo, w0, w1, iv, eiv};
-	for (int w = 0; w < 5; w++)
-		for (int k = 0; k < 4; k++)
-			b[4 * w + k] = (u8)(words[w] >> (8 * k)); /* little endian */
-	memcpy(b + 20, frame, len);
+	if (st.txp[ep] < 0 && (st.txp[ep] = open_ep((u8)ep)) < 0)
+		return st.txp[ep];
+	st.tx_pipe = st.txp[ep];
 	st.txq[i].done = 0;
 	__asm__ volatile("sync" ::: "memory");
-	int r = (int)K5(OPD_BULK, st.tx_pipe, b, total, xfer_done, &st.txq[i]);
+	int r = (int)K5(OPD_BULK, st.txp[ep], st.txq_buf[i], len, xfer_done, &st.txq[i]);
 	if (r)
 		return r;
 	st.txq_busy[i] = 1;
@@ -175,39 +184,14 @@ static int tx_flush(unsigned int ms)
 	return left;
 }
 
-/* RX endpoint 0x81: one bulk read into the DMA buffer, copied to the mailbox */
-static int rx_once(struct mbox *m, unsigned int ms)
+/* ---- RX: one bulk read at a time (several pending reads starve TX, see CLAUDE.md) ---- */
+const unsigned char *os_rx(unsigned int ep, unsigned int ms, int *len)
 {
-	if (st.rx_pipe < 0 && (st.rx_pipe = open_ep(0x81)) < 0)
-		return st.rx_pipe;
-	if (!st.rx_buf && !(st.rx_buf = (u8 *)K3(OPD_NETALLOC, 0, MOD_RXBUF, 0)))
-		return -12;
-	if (!st.rx_pending) {
-		st.rx.done = 0;
-		__asm__ volatile("sync" ::: "memory");
-		int r = (int)K5(OPD_BULK, st.rx_pipe, st.rx_buf, MOD_RXBUF, xfer_done, &st.rx);
-		if (r)
-			return r;
-		st.rx_pending = 1;
+	if (st.rx_pipe < 0) {
+		if ((st.rx_pipe = open_ep((u8)ep)) < 0)
+			return (*len = st.rx_pipe), (const u8 *)0;
+		st.rx_ep = ep;
 	}
-	if (wait_xfer(&st.rx, ms))
-		return -110; /* still pending; next call keeps waiting on it */
-	st.rx_pending = 0;
-	if (st.rx.result)
-		return st.rx.result;
-	unsigned int n = (unsigned int)st.rx.count;
-	if (n > MB_MAXLEN)
-		n = MB_MAXLEN;
-	memcpy(m->data, st.rx_buf, n);
-	m->a[5] = (u32)st.rx.count;
-	return 0;
-}
-
-/* ---- platform hooks for the station code (core/sta.c) ---- */
-static const u8 *rx_raw(unsigned int ms, int *len)
-{
-	if (st.rx_pipe < 0 && (st.rx_pipe = open_ep(0x81)) < 0)
-		return (*len = st.rx_pipe), (const u8 *)0;
 	if (!st.rx_buf && !(st.rx_buf = (u8 *)K3(OPD_NETALLOC, 0, MOD_RXBUF, 0)))
 		return (*len = -12), (const u8 *)0;
 	if (!st.rx_pending) {
@@ -218,24 +202,11 @@ static const u8 *rx_raw(unsigned int ms, int *len)
 			return (*len = r), (const u8 *)0;
 		st.rx_pending = 1;
 	}
-	if (wait_xfer(&st.rx, ms))
+	if (wait_xfer(&st.rx, ms ? ms : 1))
 		return (*len = -110), (const u8 *)0;  /* still pending; the next call keeps waiting on it */
 	st.rx_pending = 0;
 	*len = st.rx.result ? st.rx.result : st.rx.count;
 	return st.rx_buf;
-}
-
-const unsigned char *rt5370_rx(struct rt2x00_dev *d, unsigned int ms, int *len)
-{
-	(void)d;
-	return rx_raw(ms ? ms : 1, len);
-}
-
-int rt5370_tx(struct rt2x00_dev *d, const unsigned char *frame, unsigned int len, unsigned int flags,
-              unsigned int wcid, unsigned int iv, unsigned int eiv)
-{
-	(void)d;
-	return tx_frame(frame, len, flags, wcid, iv, eiv);
 }
 
 static u64 timebase(void)
@@ -245,12 +216,12 @@ static u64 timebase(void)
 	return t;
 }
 
-unsigned long long rt5370_time_us(void)
+unsigned long long os_time_us(void)
 {
 	return timebase() / 80;   /* PS3 timebase 79.8 MHz; 0.25 % slow clock is fine for timeouts */
 }
 
-void rt5370_random(unsigned char *buf, unsigned int n)
+void os_random(unsigned char *buf, unsigned int n)
 {
 	/* timebase jitter across USB waits plus the last received air frame, hashed */
 	static u64 ctr;
@@ -307,57 +278,62 @@ long mod_cmd(struct rt_ctx *c, struct mbox *m)
 		m->a[5] = sizeof ns;
 		return 0;
 	case MOD_PROBE: {
-		int r = rt5370_probe(&mod_dev);
-		m->a[5] = (u32)mod_dev.chip.rt << 16 | mod_dev.chip.rev;
-		m->a[6] = mod_dev.chip.rf;
-		m->a[7] = (u32)mod_dev.default_ant.rx_chain_num << 8 | mod_dev.default_ant.tx_chain_num;
-		rt5370_get_eeprom_mac(&mod_dev, m->data);
+		u32 info[3] = {0, 0, 0};
+		int r = hw_probe(info);
+		m->a[5] = info[0];
+		m->a[6] = info[1];
+		m->a[7] = info[2];
+		hw_get_mac(m->data);
 		return r;
 	}
 	case MOD_RADIO:
-		return rt5370_enable_radio(&mod_dev);
+		return hw_radio_on();
 	case MOD_CHANNEL:
-		return rt5370_set_channel(&mod_dev, (int)m->a[0]);
+		return hw_set_channel(m->a[0]);
 	case MOD_FILTER:
-		rt5370_set_filter(&mod_dev, m->a[0]);
+		hw_set_filter(m->a[0]);
 		return 0;
 	case MOD_SETMAC:
-		rt5370_set_mac(&mod_dev, m->data);
+		hw_set_mac(m->data);
 		return 0;
 	case MOD_REG_READ:
-		m->a[5] = rt5370_reg_read(&mod_dev, m->a[0]);
+		m->a[5] = hw_reg_read(m->a[0]);
 		return 0;
 	case MOD_REG_WRITE:
-		rt5370_reg_write(&mod_dev, m->a[0], m->a[1]);
+		hw_reg_write(m->a[0], m->a[1]);
 		return 0;
 	case MOD_RX: {
 		unsigned int ms = m->a[0] ? m->a[0] : 1000;
-		waited_us = 0;
+		u64 end = os_time_us() + ms * 1000ULL;
 		for (;;) {
-			unsigned int used = waited_us / 1000; /* sleep time plus a charge per frame */
-			if (used >= ms)
+			u64 now = os_time_us();
+			if (now >= end)
 				return -110;
-			int r = rx_once(m, ms - used);
-			if (r || !m->a[2])
-				return r;
-			/* RXINFO 4 + RXWI 16, frame control little endian */
-			u32 fc = (u32)m->data[20] | (u32)m->data[21] << 8;
-			if ((fc & m->a[2]) == m->a[1])
-				return 0;
-			st.rx_skipped++;
-			waited_us += 200; /* processing a frame takes time too */
+			struct hw_rx f;
+			if (hw_rx(&f, (unsigned int)((end - now) / 1000) + 1))
+				continue;
+			if (m->a[2] && (f.fc & m->a[2]) != m->a[1]) {
+				st.rx_skipped++;
+				continue;
+			}
+			u32 n = f.len < MB_MAXLEN ? f.len : MB_MAXLEN;
+			memcpy(m->data, f.fr, n);
+			m->a[5] = f.len;
+			m->a[6] = (u32)(s32)f.rssi;
+			m->a[7] = f.hl | (u32)f.dec << 16;
+			return 0;
 		}
 	}
 	case MOD_TX:
 		if (m->a[0] > MB_MAXLEN)
 			return -22;
-		return tx_frame(m->data, m->a[0], m->a[1], m->a[2], m->a[3], m->a[4]);
+		return hw_tx(m->data, m->a[0], m->a[1], (u64)m->a[2] << 32 | m->a[3]);
 	case MOD_CONNECT: {
 		/* data: ssid_len, ssid[32], channel, passphrase[64] (NUL terminated) */
 		char pass[65];
 		memcpy(pass, m->data + 34, 64);
 		pass[64] = 0;
-		int r = rt5370_sta_connect(&mod_dev, &mod_sta, m->data + 1, m->data[0], m->data[33], pass);
+		int r = sta_connect(&mod_sta, m->data + 1, m->data[0], m->data[33], pass);
 		memset(pass, 0, sizeof pass);
 		memset(m->data + 34, 0, 64);
 		m->a[5] = mod_sta.aid;
@@ -369,9 +345,9 @@ long mod_cmd(struct rt_ctx *c, struct mbox *m)
 	case MOD_ETH_TX:
 		if (m->a[0] > MB_MAXLEN)
 			return -22;
-		return rt5370_sta_send_eth(&mod_dev, &mod_sta, m->data, m->a[0]);
+		return sta_send_eth(&mod_sta, m->data, m->a[0]);
 	case MOD_ETH_RX: {
-		int n = rt5370_sta_recv_eth(&mod_dev, &mod_sta, m->data, MB_MAXLEN, m->a[0] ? m->a[0] : 1000);
+		int n = sta_recv_eth(&mod_sta, m->data, MB_MAXLEN, m->a[0] ? m->a[0] : 1000);
 		m->a[5] = n > 0 ? (u32)n : 0;
 		return n > 0 ? 0 : n;
 	}
@@ -385,7 +361,7 @@ long mod_cmd(struct rt_ctx *c, struct mbox *m)
 		}
 		return 0;
 	case MOD_SETKEY:
-		rt5370_set_key(&mod_dev, (int)m->a[0], m->a[1], m->a[2], m->data, m->data + 8);
+		hw_set_key((int)m->a[0], m->a[2], m->data, m->data + 8);
 		return 0;
 	case MOD_STATE:
 		memcpy(m->data, &st, sizeof st < MB_MAXLEN ? sizeof st : MB_MAXLEN);
@@ -395,12 +371,15 @@ long mod_cmd(struct rt_ctx *c, struct mbox *m)
 	return -2;
 }
 
-/* Called once by the app (through MB_CALL) after relocation and cache flush. */
+/* Called once by the plugin or app (through MB_CALL) after relocation and cache flush. */
 long mod_init(struct rt_ctx *c)
 {
 	st.ctx = c;
 	st.rx_pipe = -1;
 	st.tx_pipe = -1;
+	for (int i = 0; i < 16; i++)
+		st.txp[i] = -1;
+	st.hw_kind = hw_kind;
 	st.magic = MOD_MAGIC;
 	net_start(c);   /* the worker brings the dongle up and takes over the WLAN (net.c) */
 	return 0;
@@ -421,10 +400,13 @@ long mod_exit(struct rt_ctx *c)
 	}
 	if (st.rx_pending)
 		return -16; /* a bulk read still points at our callback */
-	if (tx_flush(1000) && st.tx_pipe >= 0) {
-		/* closing the pipe cancels what is queued; every callback must have run */
-		K1(OPD_USBD_CLOSE_PIPE, st.tx_pipe);
-		st.tx_pipe = -1;
+	if (tx_flush(1000)) {
+		/* closing the pipes cancels what is queued; every callback must have run */
+		for (int i = 0; i < 16; i++)
+			if (st.txp[i] >= 0) {
+				K1(OPD_USBD_CLOSE_PIPE, st.txp[i]);
+				st.txp[i] = -1;
+			}
 		tx_flush(1000);
 	}
 	for (u32 i = 0; i < MOD_NTX; i++)
@@ -432,14 +414,21 @@ long mod_exit(struct rt_ctx *c)
 			return -16; /* a bulk write still points at our callback */
 	if (st.rx_pipe >= 0)
 		K1(OPD_USBD_CLOSE_PIPE, st.rx_pipe);
-	if (st.tx_pipe >= 0)
-		K1(OPD_USBD_CLOSE_PIPE, st.tx_pipe);
+	for (int i = 0; i < 16; i++)
+		if (st.txp[i] >= 0)
+			K1(OPD_USBD_CLOSE_PIPE, st.txp[i]);
 	st.rx_pipe = st.tx_pipe = -1;
+	for (int i = 0; i < 16; i++)
+		st.txp[i] = -1;
 	for (u32 i = 0; i < MOD_NTX; i++)
 		if (st.txq_buf[i]) {
 			K3(OPD_NETFREE, 0, st.txq_buf[i], 0);
 			st.txq_buf[i] = 0;
 		}
+	if (st.rx_buf) {   /* no read pending any more (checked above) */
+		K3(OPD_NETFREE, 0, st.rx_buf, 0);
+		st.rx_buf = 0;
+	}
 	return 0;
 }
 
@@ -449,3 +438,11 @@ __attribute__((section(".modhdr"))) const struct mod_header mod_header = {
 
 void *memset(void *d, int c, size_t n) { u8 *p = d; while (n--) *p++ = (u8)c; return d; }
 void *memcpy(void *d, const void *s, size_t n) { u8 *p = d; const u8 *q = s; while (n--) *p++ = *q++; return d; }
+int memcmp(const void *a, const void *b, size_t n)
+{
+	const u8 *p = a, *q = b;
+	for (; n; n--, p++, q++)
+		if (*p != *q)
+			return *p - *q;
+	return 0;
+}

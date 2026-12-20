@@ -3,8 +3,11 @@
 ## Native driver (this project)
 | Dongle / chip | USB ID | Status |
 |---|---|---|
-| Ralink RT5370 | `148F:5370` | supported |
-| Realtek RTL8192CU | `0BDA:8178` | planned next |
+| Ralink RT5370 | `148F:5370` | supported, tested |
+| Ralink RT5370 (other brands) | 23 more IDs from Linux `rt2800usb` (RT53XX) | claimed; RT5372/RT5392 chips are refused by the module |
+| Realtek RTL8192CU / RTL8188CU / RTL8188RU | `0BDA:8178` and 72 more IDs from Linux `rtl8xxxu` | implemented, not yet tested on a console. Early UMC A-cut chips (firmware A) are refused |
+
+The full list is `src/rt5370/drv/devices.h`. The dongle can be swapped while the console runs: pull the old one, then plug in the new one (only one dongle is used at a time).
 
 Console: tested on a CECH-2004B (Slim) with LV2 4.84 CEX. Other models and firmwares are not supported yet (fixed kernel addresses).
 

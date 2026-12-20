@@ -1,5 +1,6 @@
-/* rt5370 development driver: kernel USB LDD for 148F:5370 plus a mailbox thread,
- * driven from the PC through lv2 peek/poke (webMAN). LV2 4.84 CEX only.
+/* WLAN driver payload: kernel USB LDD for the dongles in the ID table (filled by the
+ * plugin or app before loading) plus a mailbox thread for the module and the PC tools
+ * (lv2 peek/poke through webMAN). LV2 4.84 CEX only.
  * Shared by the payload, the loader app and tools/rtctl.py (offsets!). */
 #ifndef RTDRV_H
 #define RTDRV_H
@@ -38,6 +39,13 @@ typedef long long s64;
 #define RT_OP_UNREGISTER 2
 #define RT_CTX_OFF 0x1000
 #define RT_CTX_SIZE 0x200
+/* ID table at payload + RT_IDS_OFF: RT_IDS_MAX pairs of u32 {vid << 16 | pid, kind},
+ * ended by vidpid 0. Empty table: 148F:5370 only. */
+#define RT_IDS_OFF 0x1200
+#define RT_IDS_MAX 256
+#define RT_BIN_SIZE (RT_IDS_OFF + RT_IDS_MAX * 8)
+#define RT_KIND_RT2800   1   /* rtmod.bin  (= HW_KIND_RT2800) */
+#define RT_KIND_RTL8192C 2   /* rtlmod.bin (= HW_KIND_RTL8192C) */
 
 /* mailbox commands */
 #define MB_PING   1  /* ret = 0x1234 */
@@ -95,6 +103,10 @@ struct rt_ctx {             /* at payload + RT_CTX_OFF */
 	u8 setup[8];
 	u64 mod_cmd;        /* OPD of the module's command handler, 0 = none (set by the app) */
 	u64 mod_base;       /* module block (freed by the app) */
+	u32 dev_vidpid;     /* attached dongle */
+	u32 dev_kind;       /* its RT_KIND_*, 0 = none attached since load */
+	u32 mod_kind;       /* RT_KIND_* of the loaded module (set by the plugin/app) */
+	u32 mod_attach;     /* attach_calls when the module was loaded */
 };
 _Static_assert(sizeof(struct rt_ctx) <= RT_CTX_SIZE, "rt_ctx too big");
 _Static_assert(__builtin_offsetof(struct mbox, data) == MB_DATA, "mbox layout");

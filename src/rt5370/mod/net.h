@@ -1,8 +1,7 @@
 /* Network-stack binding of the module (net.c) and what it shares with mod.c. */
 #ifndef RTNET_H
 #define RTNET_H
-extern struct rt2x00_dev mod_dev;   /* mod.c */
-extern struct rt5370_sta mod_sta;   /* mod.c */
+extern struct sta mod_sta;          /* mod.c */
 extern struct net_state ns;         /* net.c */
 /* Starts the worker: firmware, chip, radio, then the jupiter hooks; 0 or thread error. */
 int net_start(struct rt_ctx *c);

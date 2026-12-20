@@ -1,11 +1,11 @@
-/* rt5370 kernel module interface (shared with the app and tools/rtmod.py). */
+/* WLAN kernel module interface (shared with the plugin, the app and tools/rtmod.py). */
 #ifndef RTMOD_H
 #define RTMOD_H
 #define MOD_MAGIC   0x5254354D4F44ULL /* "RT5MOD" */
 #define MOD_VERSION 1
-#define MOD_NLOG    32
+#define MOD_NLOG    16
 #define MOD_NTX     8       /* bulk-out transfers in flight */
-#define MOD_RXBUF   0x1000
+#define MOD_RXBUF   0x4000  /* one bulk-in transfer */
 
 /* mailbox commands handled by the module (>= MB_MODULE) */
 #define MOD_PING      0x100
@@ -16,11 +16,11 @@
 #define MOD_SETMAC    0x105 /* data[0..6) */
 #define MOD_REG_READ  0x106 /* a0 reg -> a5 */
 #define MOD_REG_WRITE 0x107 /* a0 reg, a1 value */
-#define MOD_RX        0x108 /* a0 timeout ms -> data, a5 length */
+#define MOD_RX        0x108 /* a0 timeout ms -> data = 802.11 frame, a5 length, a6 RSSI dBm, a7 header length | decrypted << 16 */
 #define MOD_STATE     0x109 /* -> data = struct mod_state */
-#define MOD_TX        0x10A /* data = 802.11 frame, a0 length, a1 flags (MOD_TX_*), a2 wcid (0 = none),
-                               a3/a4 TXWI IV/EIV for hardware CCMP (frame without CCMP header) */
-#define MOD_SETKEY    0x10B /* a0 pairwise, a1 wcid, a2 keyidx, data = mac[6] pad[2] key[16] */
+#define MOD_TX        0x10A /* data = 802.11 frame, a0 length, a1 flags (MOD_TX_*), a2/a3 CCMP packet number
+                               high/low with MOD_TX_CCMP (frame without CCMP header) */
+#define MOD_SETKEY    0x10B /* a0 pairwise, a2 keyidx, data = bssid[6] pad[2] key[16] */
 #define MOD_CONNECT   0x10C /* data = ssid_len, ssid[32], channel, pass[64] -> data bssid, a5 aid, a6 status, a7 rssi */
 #define MOD_ETH_TX    0x10D /* data = Ethernet frame, a0 length */
 #define MOD_ETH_RX    0x10E /* a0 timeout ms -> data = Ethernet frame, a5 length */
@@ -28,7 +28,8 @@
 #define MOD_NET       0x110 /* a0: 0 status -> data = struct net_state, 1 stop, 2 start, 3 packet log -> data, a5 count */
 #define MOD_TX_ACK   1      /* unicast: wait for ACK / retry */
 #define MOD_TX_OFDM  2      /* OFDM 6 Mbit/s instead of CCK 1 Mbit/s */
-#define MOD_TX_FAST  4      /* OFDM 54 Mbit/s with hardware fallback (= RT5370_TX_FAST) */
+#define MOD_TX_FAST  4      /* rate chosen by the chip (RT5370: 54 Mbit/s with fallback) */
+#define MOD_TX_CCMP  8      /* hardware CCMP with the pairwise key (= HW_TX_*) */
 /* MOD_RX: a1 = frame-control value, a2 = mask: frames with (fc & a2) != a1 are skipped until a0 ms passed */
 
 struct mod_header {         /* symbol mod_header, located by tools/mkmod.py */
@@ -60,6 +61,9 @@ struct mod_state {
 	u32 txq_busy[MOD_NTX];
 	u32 txq_next;
 	s32 tx_last_err;        /* last failed completion of an asynchronous transfer */
+	s32 txp[16];            /* bulk-out pipe per endpoint number, -1 = not open */
+	u32 rx_ep;              /* bulk-in endpoint address */
+	u32 hw_kind;            /* HW_KIND_* of the backend in this image */
 };
 
 /* network-stack binding (net.c): the station replaces the internal WLAN module */
@@ -80,9 +84,9 @@ struct net_state {
 	u32 cmd_idx;
 	u8 mac[6];
 	u8 tx_head[14];         /* Ethernet header of the last frame from the stack */
-	s32 conn_ret;           /* last rt5370_sta_connect result */
+	s32 conn_ret;           /* last sta_connect result */
 	u32 nbss;               /* BSS found by the last scan */
-	s32 bss_rssi[4];        /* raw RSSI of the first scan entries (calibration) */
+	s32 bss_rssi[4];        /* RSSI (dBm) of the first scan entries */
 	u32 unknown_cmd;        /* last command answered by the generic echo */
 	u32 mac_src;            /* 2 dongle EEPROM, 3 learned from the stack */
 	u32 tx_foreign;         /* frames from the stack with another source MAC */

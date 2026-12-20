@@ -1,11 +1,10 @@
 /*
- * rt5370 development driver (LV2 4.84 CEX, loaded by Cobra 0x6CE1).
+ * WLAN driver payload (LV2 4.84 CEX, loaded by Cobra 0x6CE1).
  *
- * RT_OP_REGISTER: registers a kernel USB driver for 148F:5370, allocates a
- * mailbox block and starts a kernel thread that executes mailbox commands
- * (raw control transfers, firmware upload). The PC drives the chip
- * bring-up through lv2 peek/poke (tools/rtctl.py). Stops on MB_QUIT or
- * ctx->quit.
+ * RT_OP_REGISTER: registers a kernel USB driver for the dongles in the ID table
+ * (payload + RT_IDS_OFF), allocates a mailbox block and starts a kernel thread that
+ * executes mailbox commands (control transfers, module calls). One dongle at a time:
+ * while one is attached, others are refused. Stops on MB_QUIT or ctx->quit.
  * RT_OP_UNREGISTER: run as a temporary copy; unregisters the resident LDD.
  *
  * No TOC use: no globals, no literals, kernel calls via OPD addresses.
@@ -38,19 +37,34 @@ static inline void sync(void)
 	__asm__ volatile("sync" ::: "memory");
 }
 
+/* kind of a dongle from the ID table, 0 = not ours */
+static u32 dev_kind(u8 *base, u32 vidpid)
+{
+	u32 *t = (u32 *)(base + RT_IDS_OFF);
+	u32 i;
+
+	if (!t[0])
+		return vidpid == 0x148F5370 ? RT_KIND_RT2800 : 0;
+	for (i = 0; i < RT_IDS_MAX && t[2 * i]; i++)
+		if (t[2 * i] == vidpid)
+			return t[2 * i + 1];
+	return 0;
+}
+
 long rt_probe(u64 dev_id, u64 *out, u8 *base)
 {
 	struct rt_ctx *c = ctx_of(base);
 	u8 *d = (u8 *)CALL3(OPD_USBD_SCAN_DESC, dev_id, 0, 1); /* device descriptor */
-	u32 vidpid;
+	u32 vidpid, kind;
 
 	c->probe_calls++;
 	if (!d)
 		return -1;
 	vidpid = (u32)(d[9] << 24 | d[8] << 16 | d[11] << 8 | d[10]);
 	c->last_vidpid = vidpid;
-	if (vidpid != 0x148F5370)
-		return -1;
+	kind = dev_kind(base, vidpid);
+	if (!kind || c->attached)
+		return -1;   /* not ours, or another dongle is in use */
 	d = (u8 *)CALL3(OPD_USBD_SCAN_DESC, dev_id, d, 4); /* first interface */
 	if (!d)
 		return -1;
@@ -63,6 +77,8 @@ long rt_probe(u64 dev_id, u64 *out, u8 *base)
 		if (dev && CALL5(OPD_USBD_IFACE_INFO, usbd, dev, d, &ifn, &cfg) == 0)
 			c->setcfg_ret = (s32)CALL3(OPD_USBD_SET_CONFIG, usbd, dev, cfg);
 	}
+	c->dev_vidpid = vidpid;
+	c->dev_kind = kind;
 	*out = (u64)d;
 	return 0;
 }
@@ -112,7 +128,7 @@ long rt_attach(u64 dev_id, u8 *base)
 	c->attached = 1;
 	/* MAC_CSR0 (ASIC version) as a liveness check; reuse the mailbox buffer
 	 * only if the thread is idle (attach normally runs before any command) */
-	if (m && m->req == m->done && ctrl(c, 0xC0, 0x07, 0, 0x1000, 4, m->data) == 0)
+	if (c->dev_kind == RT_KIND_RT2800 && m && m->req == m->done && ctrl(c, 0xC0, 0x07, 0, 0x1000, 4, m->data) == 0)
 		c->asic = (u32)(m->data[3] << 24 | m->data[2] << 16 | m->data[1] << 8 | m->data[0]);
 	return 0;
 }
@@ -121,8 +137,9 @@ long rt_detach(u64 dev_id, u8 *base)
 {
 	struct rt_ctx *c = ctx_of(base);
 
-	(void)dev_id;
 	c->detach_calls++;
+	if ((u32)dev_id != c->dev_id)
+		return 0;
 	c->attached = 0;
 	c->pipe = -1; /* usbd closes the pipes of a removed device */
 	return 0;
