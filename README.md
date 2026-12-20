@@ -1,6 +1,6 @@
 # PS3-Wifi: a USB Wi-Fi dongle as a replacement for the PS3's internal Wi-Fi
 
-A native driver for a USB Wi-Fi dongle on a PlayStation 3 with custom firmware. It replaces a broken internal Wi-Fi module system-wide: the XMB network settings, DHCP and WPA2 run over the dongle, with no PC and no app to start.
+A native driver for a USB Wi-Fi dongle on a PlayStation 3 with custom firmware. It replaces a broken internal Wi-Fi module system-wide: the XMB network settings, DHCP and WPA2 run over the dongle.
 
 ## Status
 
