@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
-"""Pad code to RT_CTX_OFF, append a zeroed struct rt_ctx and the zeroed ID table (drv.h)."""
-import sys
-CTX_OFF, CTX_SIZE = 0x1000, 0x1200 + 256 * 8 - 0x1000   # up to RT_BIN_SIZE
+"""Pad code to RT_CTX_OFF and append the zeroed struct rt_ctx and ID table, up to RT_BIN_SIZE
+(values from drv.h)."""
+import re, sys
+h = open('drv.h').read()
+val = lambda n: int(re.search(rf'#define {n}\s+(0x[0-9A-Fa-f]+|\d+)', h).group(1), 0)
+ctx_off, total = val('RT_CTX_OFF'), val('RT_IDS_OFF') + 8 * val('RT_IDS_MAX')
 code = open(sys.argv[1], 'rb').read()
-if len(code) > CTX_OFF:
-    sys.exit(f'code {len(code):#x} exceeds RT_CTX_OFF {CTX_OFF:#x}')
-open(sys.argv[2], 'wb').write(code.ljust(CTX_OFF + CTX_SIZE, b'\0'))
-print(f'{sys.argv[2]}: code {len(code):#x}, total {CTX_OFF + CTX_SIZE:#x} bytes')
+if len(code) > ctx_off:
+    sys.exit(f'code {len(code):#x} exceeds RT_CTX_OFF {ctx_off:#x}')
+if total > 0x2000:
+    sys.exit(f'payload {total:#x} above 8 KB (larger Cobra payloads froze the console)')
+open(sys.argv[2], 'wb').write(code.ljust(total, b'\0'))
+print(f'{sys.argv[2]}: code {len(code):#x}, total {total:#x} bytes')

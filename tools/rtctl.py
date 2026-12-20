@@ -13,7 +13,7 @@ import struct, sys, time, urllib.request
 from wm_peek import peek, q, HOST, http_get
 
 STATE_URL = 'ftp://192.168.178.121/dev_hdd0/tmp/rtprobe.state'
-CTX_OFF = 0x1000
+CTX_OFF = 0x1400   # RT_CTX_OFF (drv.h)
 MB_PING, MB_CTRL, MB_FWLOAD, MB_PEEK, MB_CALL, MB_QUIT = 1, 2, 3, 4, 5, 9
 MB_DATA = 0x40
 

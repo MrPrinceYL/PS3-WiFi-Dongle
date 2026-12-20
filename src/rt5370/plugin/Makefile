@@ -26,8 +26,8 @@ include $(PSL1GHT)/ppu_rules
 #---------------------------------------------------------------------------------
 TARGET		:=	rtwifi
 BUILD		:=	build
-SOURCES		:=	source
-INCLUDES	:=	../drv ../mod
+SOURCES		:=	source ../loader
+INCLUDES	:=	../drv ../mod ../loader
 
 # Optional overrides of SYS_MODULE_INFO:
 #MODULE_NAME	:=	mymodule

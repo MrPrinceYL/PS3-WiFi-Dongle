@@ -18,14 +18,17 @@ A native driver for a USB Wi-Fi dongle on a PlayStation 3 with custom firmware. 
 
 ```
 VSH plugin rtwifi.sprx (Cobra boot_plugins.txt)
-  ├─ loads rtdrv.bin (LV2 payload, ≤ 8 KB): USB LDD for the IDs in src/rt5370/drv/devices.h + mailbox thread
-  └─ watches the driver every second and loads the module that fits the attached dongle:
+  ├─ reads the module images in USRDIR: each names the USB IDs it drives
+  ├─ loads rtdrv.bin (LV2 payload, ≤ 8 KB): USB LDD for those IDs, mailbox thread, event syscall
+  └─ sleeps in the event syscall; on attach / detach / switch it starts the module the dongle needs:
        rtmod.bin  (Ralink RT5370)       ─┐ chip backend (core/hw.h) + 802.11 station, WPA2,
        rtlmod.bin (Realtek RTL8192CU)   ─┘ hooks into the LV2 network stack (EurusCom emulation
                                            of the internal module "jupiter")
 ```
 
-Both modules share the station, WPA2 and network code; only the chip backend differs (`src/rt5370/core/hw.h`, one implementation per module). Pulling the dongle unloads the module, plugging one in loads the matching one. Only one dongle is used at a time: pull the old one before plugging in the new one.
+The work is split like udev and modprobe on Linux. The kernel side stops a module the moment it no longer fits (dongle pulled, re-plugged, switched off), because that needs no files. Starting one needs its image from the HDD, so the plugin does it when the driver's event wakes it (`src/rt5370/loader`, shared with the app). The loader compares what runs with what should run, so bursts of events need no special care.
+
+Modules describe themselves (`HW_META` in each backend: name, firmware file, USB IDs). A new chip is a new backend and a new `*.bin` in USRDIR. Driver, plugin and app stay as they are. Only one dongle is used at a time: pull the old one before plugging in the new one.
 
 The Slim's internal Wi-Fi is itself a USB device (`054C:036F`) that LV2 drives through the `jupiter_wlan` driver. The replacement driver answers its commands (EurusCom) itself and feeds packets directly into the `sys_netdev` queue. To netctl and the XMB it looks like the original module. The analysis is in `docs/05` to `docs/07`.
 
@@ -37,7 +40,8 @@ The Slim's internal Wi-Fi is itself a USB device (`054C:036F`) that LV2 drives t
 | `src/rt5370/mod/` | kernel module: chip control, network stack glue (`net.c`), shutdown hook |
 | `src/rt5370/core/` | platform-independent core: chip interface `hw.h`, RT5370 backend (from Linux `rt2800lib`), station (`sta.c`), WPA2 crypto |
 | `src/rtl8192cu/core/` | Realtek RTL8192CU backend (from Linux `rtl8xxxu`, extracted by `tools/extract_rtl8xxxu.py`) |
-| `src/rt5370/plugin/` | VSH plugin for autostart |
+| `src/rt5370/loader/` | loader shared by plugin and app: module index, driver load/unload, module start |
+| `src/rt5370/plugin/` | VSH plugin: autostart and dongle changes |
 | `src/eurus_sniffer/` | loader app EURUSNIF0 (on/off switch) and EurusCom capture |
 | `tools/` | build, deploy and diagnostic tools (Python, via webMAN) |
 | `docs/` | feasibility, diagnosis, installation, LV2 analysis, protocol |
@@ -56,7 +60,7 @@ Firmware is not included. Get it from [linux-firmware](https://git.kernel.org/pu
 - `rt2870.bin` → `fw/ralink/rt2870.bin` (loaded at runtime),
 - `rtlwifi/rtl8192cufw_TMSC.bin` and `rtlwifi/rtl8192cufw_B.bin` → `fw/realtek/` (built into `rtlmod.bin`).
 
-`tools/gen_devices.py` regenerates the USB ID list from the Linux sources in `ext/`.
+`tools/gen_usb_ids.py` regenerates the backends' USB ID lists from the Linux sources in `ext/`.
 
 ## Installation
 

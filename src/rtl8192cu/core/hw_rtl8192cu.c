@@ -9,8 +9,10 @@
 #include "rtl_shim.h"
 #include "rtl8xxxu_ext.c"
 #include "../../rt5370/core/hw.h"
+#include "ids.h"
 
 const unsigned int hw_kind = HW_KIND_RTL8192C;
+HW_META("Realtek RTL8192CU", "", HW_IDS_RTL8192CU);   /* firmware built in (fw.S) */
 int rtl8xxxu_debug;
 
 extern const u8 rtl_fw_tmsc[], rtl_fw_tmsc_end[], rtl_fw_b[], rtl_fw_b_end[];

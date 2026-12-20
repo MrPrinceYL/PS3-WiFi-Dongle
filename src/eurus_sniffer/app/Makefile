@@ -6,7 +6,7 @@ include $(PSL1GHT)/ppu_rules
 
 TARGET    := EURUS_Sniffer
 BUILD     := build
-SOURCES   := source
+SOURCES   := source ../../rt5370/loader
 INCLUDES  := include
 TITLE     := EURUS Sniffer
 APPID     := EURUSNIF0

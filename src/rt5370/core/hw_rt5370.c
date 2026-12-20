@@ -6,8 +6,10 @@
 #include "linux_shim.h"
 #include "rt5370_core.h"
 #include "hw.h"
+#include "ids_rt5370.h"
 
 const unsigned int hw_kind = HW_KIND_RT2800;
+HW_META("Ralink RT5370", "rt2870.bin@4096", HW_IDS_RT5370);   /* RT3070+ part of rt2870.bin */
 static struct rt2x00_dev dev;
 static const u8 bcast[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
 

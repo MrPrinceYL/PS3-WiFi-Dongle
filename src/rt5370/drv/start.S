@@ -33,7 +33,9 @@ _start:
 	STUB detach_stub, 4, rt_detach	/* detach(dev_id) */
 	STUB cb_stub, 6, rt_xfer_done	/* done(result, count, arg) */
 	STUB thread_stub, 4, rt_thread	/* thread(arg) */
+	STUB sys_stub, 6, rt_syscall	/* syscall(op, a, b) */
 
 	.balign 8
 stub_table:	/* offsets from _start, read by payload_entry */
 	.quad probe_stub-_start, attach_stub-_start, detach_stub-_start, cb_stub-_start, thread_stub-_start
+	.quad sys_stub-_start

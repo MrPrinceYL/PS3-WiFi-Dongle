@@ -9,6 +9,15 @@
 #define HW_KIND_RTL8192C 2 /* Realtek RTL8192CU / RTL8188CUS / RTL8188RU */
 extern const unsigned int hw_kind;
 
+/* What the loader needs to know about a module, without loading it: its name, the USB IDs
+ * it drives and an optional firmware file it wants in the mailbox (fw) before init
+ * ("file" or "file@offset", up to MB_MAXLEN bytes). Kept in the non-loaded section
+ * .modmeta; tools/mkmod.py copies it into the image file. One per backend:
+ *   HW_META("Name", "fw.bin", 0x148f5370, ...);  */
+struct hw_meta { char name[32]; char firmware[32]; unsigned int ids[]; };
+#define HW_META(nm, fw, ...) \
+	__attribute__((section(".modmeta"), used)) const struct hw_meta hw_meta = {nm, fw, {__VA_ARGS__, 0}}
+
 /* one received 802.11 frame: fr[0..len), payload at fr + hl (header, padding and the
  * CCMP header of a frame the hardware decrypted are inside hl; no FCS, no MIC) */
 struct hw_rx {

@@ -17,5 +17,6 @@ SECTIONS
 	__bss_start = .;
 	.bss  : { *(.sbss .sbss.* .bss .bss.*) *(COMMON) }
 	__end = .;
+	.modmeta 0 (INFO) : { KEEP(*(.modmeta)) }   /* not loaded: mkmod.py puts it into the file */
 	/DISCARD/ : { *(.comment) *(.note*) *(.eh_frame) }
 }

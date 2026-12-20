@@ -25,7 +25,7 @@
 #include "../../payload/sniffer.h"
 #include "../../../rt5370/drv/drv.h"
 #include "../../../rt5370/mod/mod.h"
-#include "../../../rt5370/drv/devices.h"
+#include "../../../rt5370/loader/rtload.h"
 
 #define STATE_FILE "/dev_hdd0/tmp/eurus_sniffer.state"
 #define REPORT     "/dev_hdd0/tmp/eurus_sniffer.txt"
@@ -258,205 +258,34 @@ static int dump_and_remove(u64 residence)
 	return 0;
 }
 
-/* ---- mode "rt": USB WLAN driver (src/rt5370/drv) ---- */
-#define RT_STATE "/dev_hdd0/tmp/rtprobe.state"
-#define RT_BUSY  "/dev_hdd0/tmp/rtwifi_busy.txt"   /* keeps the plugin's dongle watch out meanwhile */
+/* ---- mode "rt": USB WLAN driver, through the loader shared with the plugin (src/rt5370/loader) ----
+ * With the plugin running (ctx->daemon) the app is only the switch: it flips ctx->enabled,
+ * the kernel stops the module and the plugin starts it again. Without the plugin the app
+ * loads and removes the driver itself (no dongle swap then). webMAN may start the app at
+ * boot: then the driver is loaded if it is enabled and not there yet. */
+#define BOOT_WINDOW_S 150
 
-static int load_rt(const char *self_dir, u32 op, u64 target, u64 *residence)
+void rt_log(const char *msg, u64 v)
 {
-	char path[512];
-	snprintf(path, sizeof path, "%s/rtdrv.bin", self_dir);
-	FILE *f = fopen(path, "rb");
-	if (!f) return -1;
-	u8 *buf = memalign(16, RT_BIN_SIZE);
-	long n = buf ? (long)fread(buf, 1, RT_BIN_SIZE, f) : 0;
-	fclose(f);
-	if (n != RT_BIN_SIZE) { free(buf); return -2; }
-	struct rt_ctx *c = (struct rt_ctx *)(buf + RT_CTX_OFF);
-	c->magic = RT_MAGIC;
-	c->op = op;
-	c->target = target;
-	u32 *t = (u32 *)(buf + RT_IDS_OFF);   /* the dongles the driver claims (devices.h) */
-	int k = 0;
-	for (const struct rt_dev_id *d = rt_dev_ids; d->vid && k < RT_IDS_MAX - 1; d++, k++) {
-		t[2 * k] = (u32)d->vid << 16 | d->pid;
-		t[2 * k + 1] = d->kind;
-	}
-	t[2 * k] = 0;
-	step("rt: calling RUN_PAYLOAD_DYNAMIC op", op);
-	s64 r = run_payload(buf, RT_BIN_SIZE, residence);
-	step("rt: returned, residence", *residence);
-	free(buf);
-	return ((r == 0 || r == 1) && *residence) ? 0 : -3;
+	step(msg, v);
 }
 
-static void peek_ctx(u64 ctx, struct rt_ctx *c)
-{
-	for (u64 o = 0; o < sizeof *c; o += 8)
-		((u64 *)c)[o / 8] = peek(ctx + o);
-}
-
-static void report_rt(u64 ctx)
+static void report_rt(struct rt_loader *L)
 {
 	struct rt_ctx c;
-	peek_ctx(ctx, &c);
-	fprintf(rep, "ctx=%llx result=%d register=%d unregister=%d thread=%d state=%u mbox=%llx\n",
+	u64 ctx = L->res + RT_CTX_OFF;
+	rt_peek_ctx(ctx, &c);
+	fprintf(rep, "ctx=%llx result=%d register=%d unregister=%d thread=%d state=%u mbox=%llx syscall=%u\n",
 	        (unsigned long long)ctx, c.result, c.reg_ret, c.unreg_ret, c.thread_ret, c.thread_state,
-	        (unsigned long long)c.mbox);
+	        (unsigned long long)c.mbox, c.sc_num);
 	fprintf(rep, "probe=%u attach=%u detach=%u attached=%u vid:pid=%04x:%04x dev=%x pipe=%d setcfg=%x asic=%08x\n",
 	        c.probe_calls, c.attach_calls, c.detach_calls, c.attached, c.last_vidpid >> 16,
 	        c.last_vidpid & 0xFFFF, c.dev_id, c.pipe, c.setcfg_ret, c.asic);
-	fprintf(rep, "dongle %04x:%04x kind=%u, module kind=%u base=%llx\n", c.dev_vidpid >> 16, c.dev_vidpid & 0xFFFF,
-	        c.dev_kind, c.mod_kind, (unsigned long long)c.mod_base);
-}
-
-/* Writes the rt2870.bin part used by RT3070 and later (bytes 4096..8191)
- * into the mailbox; the PC starts the upload with MB_FWLOAD. */
-static int poke_firmware(const char *dir, u64 mbox)
-{
-	char path[512];
-	snprintf(path, sizeof path, "%s/rt2870.bin", dir);
-	FILE *f = fopen(path, "rb");
-	if (!f) return -1;
-	static u8 fw[8192] __attribute__((aligned(8)));
-	long n = (long)fread(fw, 1, sizeof fw, f);
-	fclose(f);
-	if (n != 8192) return -2;
-	for (int o = 0; o < 4096; o += 8)
-		poke(mbox + MB_FW + o, *(u64 *)(fw + 4096 + o));
-	return 0;
-}
-
-/* ---- driver mailbox client (same protocol as tools/rtctl.py) ---- */
-static int mb_cmd(u64 mb, u32 cmd, const u32 *a, int na, const u64 *data, int nd)
-{
-	u32 seq = (u32)peek(mb);
-	if ((u32)(peek(mb) >> 32) != seq) return -100;  /* a command is still running */
-	u32 args[8] = {0};
-	for (int i = 0; i < na && i < 8; i++) args[i] = a[i];
-	for (int i = 0; i < nd; i++) poke(mb + MB_DATA + 8 * i, data[i]);
-	poke(mb + 8, (u64)cmd << 32);
-	for (int i = 0; i < 4; i++) poke(mb + 0x10 + 8 * i, (u64)args[2 * i] << 32 | args[2 * i + 1]);
-	poke(mb, (u64)(seq + 1) << 32 | seq);
-	for (int t = 0; t < 2000; t++) {             /* 10 s */
-		if ((u32)peek(mb) == seq + 1) return (s32)(u32)peek(mb + 8);
-		usleep(5000);
-	}
-	return -101;
-}
-
-static u64 mb_call(u64 mb, u64 opd, u64 a0, u64 a1, int *err)
-{
-	u64 v[8] = {opd, a0, a1, 0, 0, 0, 0, 0};
-	*err = mb_cmd(mb, MB_CALL, NULL, 0, v, 8);
-	return *err ? 0 : peek(mb + MB_DATA);
-}
-
-/* ---- kernel module (src/rt5370/mod, image from mkmod.py): rtmod.bin RT5370, rtlmod.bin RTL8192CU ---- */
-#define MODIMG_MAGIC 0x52544D4F44494D47ULL /* "RTMODIMG" */
-struct modimg { u64 magic; u32 img_size, mem_size, nrel, header_off; u64 reserved; };
-
-static u8 *read_modimg(const char *dir, u32 kind, struct modimg *h)
-{
-	char path[512];
-	snprintf(path, sizeof path, "%s/%s", dir, kind == RT_KIND_RTL8192C ? "rtlmod.bin" : "rtmod.bin");
-	FILE *f = fopen(path, "rb");
-	if (!f) return NULL;
-	u8 *img = NULL;
-	if (fread(h, sizeof *h, 1, f) == 1 && h->magic == MODIMG_MAGIC && h->img_size <= h->mem_size &&
-	    h->mem_size < 0x100000 && h->header_off + 48 <= h->img_size && h->nrel < 0x10000) {
-		u32 sz = (h->mem_size + 7) & ~7U;
-		img = memalign(16, sz + 4 * h->nrel);
-		if (img) {
-			memset(img, 0, sz);
-			if (fread(img, 1, h->img_size, f) != h->img_size || fread(img + sz, 4, h->nrel, f) != h->nrel) {
-				free(img);
-				img = NULL;
-			}
-		}
-	}
-	fclose(f);
-	return img;
-}
-
-/* Allocates a kernel block through the driver, relocates and writes the module,
- * calls its init and hands its command handler to the driver. Returns 0 or <0. */
-static int load_module(const char *dir, u64 ctx, u64 mb, u32 kind, u32 attach_calls)
-{
-	struct modimg h;
-	u8 *img = read_modimg(dir, kind, &h);
-	if (!img) return -1;
-	u32 sz = (h.mem_size + 7) & ~7U;
-	int err;
-	u64 base = mb_call(mb, OPD_ALLOC, sz, LV2_POOL, &err);
-	step("mod: alloc", base);
-	if (err || !base || !lv2_addr_ok(base) || !lv2_addr_ok(base + sz)) { free(img); return -2; }
-	const u32 *rel = (const u32 *)(img + sz);
-	for (u32 i = 0; i < h.nrel; i++) {
-		if (rel[i] + 8 > h.img_size || rel[i] & 7) { free(img); unload_payload(base); return -3; }
-		*(u64 *)(img + rel[i]) += base;
-	}
-	for (u32 o = 0; o < sz; o += 8)
-		poke(base + o, *(u64 *)(img + o));
-	free(img);
-	u64 fl = base;
-	u32 len = sz;
-	if ((err = mb_cmd(mb, MB_FLUSH, &len, 1, &fl, 1))) { step("mod: flush failed", (u64)(s64)err); return -4; }
-	u64 hd = base + h.header_off;
-	if (peek(hd) != MOD_MAGIC) { unload_payload(base); return -5; }
-	u64 init = peek(hd + 16), cmd = peek(hd + 24);
-	s64 r = (s64)mb_call(mb, init, ctx, 0, &err);
-	step("mod: init", (u64)r);
-	if (err || r) { unload_payload(base); return -6; }
-	poke(ctx + offsetof(struct rt_ctx, mod_kind), (u64)kind << 32 | attach_calls);   /* mod_kind, mod_attach */
-	poke(ctx + offsetof(struct rt_ctx, mod_base), base);
-	poke(ctx + offsetof(struct rt_ctx, mod_cmd), cmd);
-	return 0;
-}
-
-/* Detaches the module from the driver and frees it unless a USB transfer still
- * points into it. Returns 0 when freed. */
-static int unload_module(u64 ctx, u64 mb, u64 base)
-{
-	u64 hd = base;   /* mod_header is at offset 0 in every module image */
-	poke(ctx + offsetof(struct rt_ctx, mod_cmd), 0);
-	if (peek(hd) != MOD_MAGIC) return -2;
-	int err;
-	s64 r = (s64)mb_call(mb, peek(hd + 32), ctx, 0, &err);
-	step("mod: exit", (u64)r);
-	if (err || r) return -3;
-	poke(ctx + offsetof(struct rt_ctx, mod_base), 0);
-	unload_payload(base);
-	return 0;
-}
-
-/* ---- WLAN driver autostart / switch ----
- * webMAN starts this app at boot ("Starte ... beim Booten"): then the driver is loaded if it
- * is enabled. A start by hand later toggles it and remembers the choice. */
-#define RT_ENABLED "/dev_hdd0/tmp/rtwifi_enabled.txt"   /* "1" or "0"; missing = enabled */
-#define BOOT_WINDOW_S 150
-
-static u64 uptime_s(void)
-{
-	u64 tb;
-	__asm__ volatile("mftb %0" : "=r"(tb));
-	return tb / 79800000ULL;   /* timebase starts at power-on */
-}
-
-static int rt_enabled(void)
-{
-	FILE *f = fopen(RT_ENABLED, "r");
-	if (!f)
-		return 1;
-	int c = fgetc(f);
-	fclose(f);
-	return c != '0';
-}
-
-static void rt_set_enabled(int on)
-{
-	FILE *f = fopen(RT_ENABLED, "w");
-	if (f) { fputc(on ? '1' : '0', f); fclose(f); }
+	fprintf(rep, "dongle %04x:%04x needs module %u; running module %u at %llx; enabled=%u plugin=%u gen=%u\n",
+	        c.dev_vidpid >> 16, c.dev_vidpid & 0xFFFF, c.dev_mod, c.mod_slot, (unsigned long long)c.mod_base,
+	        c.enabled, c.daemon, c.gen);
+	for (int i = 0; i < L->nmod; i++)
+		fprintf(rep, "module %d: %s (%u USB IDs) %s\n", i + 1, L->mod[i].name, L->mod[i].nids, L->mod[i].path);
 }
 
 /* XMB notification through webMAN (best effort) */
@@ -489,130 +318,66 @@ static void popup(const char *text)
 	netDeinitialize();
 }
 
-static int mode_rt_body(const char *dir);
-
-static int mode_rt(const char *dir)
+/* driver in (without the plugin): load it, start the module of a dongle already plugged in */
+static int rt_on(struct rt_loader *L)
 {
-	int boot = uptime_s() < BOOT_WINDOW_S;
-	unsigned long long res = 0, t_load = 0;
-	FILE *s = fopen(RT_STATE, "r");
-	if (s) { if (fscanf(s, "%llx %llu", &res, &t_load) < 1) res = 0; fclose(s); }
-	/* a state file from before the last power-on names memory that is gone */
-	if (res) {
-		struct rt_ctx c;
-		peek_ctx(res + RT_CTX_OFF, &c);
-		if (c.magic != RT_MAGIC || t_load > uptime_s()) {
-			remove(RT_STATE);
-			res = 0;
-		}
-	}
-	step("rt: boot start", (u64)boot);
-	if (boot) {
-		if (res || !rt_enabled()) {
-			fprintf(rep, "boot: driver %s, nothing to do\n", res ? "already loaded" : "disabled");
-			fclose(rep);
-			return 0;
-		}
-		return mode_rt_body(dir);
-	}
-	int was_loaded = res != 0;
-	if (was_loaded)
-		rt_set_enabled(0);   /* first, so the plugin does not load a module behind our back */
-	FILE *b = fopen(RT_BUSY, "w");
-	if (b) fclose(b);
-	int r = mode_rt_body(dir);
-	remove(RT_BUSY);
-	if (!r) {
-		rt_set_enabled(!was_loaded);
-		popup(was_loaded ? "USB Wi-Fi driver: OFF" : "USB Wi-Fi driver: ON");
-	} else if (was_loaded) {
-		rt_set_enabled(1);
-	}
-	return r;
-}
-
-static int mode_rt_body(const char *dir)
-{
-	unsigned long long res = 0;
-	FILE *s = fopen(RT_STATE, "r");
-	if (s) { if (fscanf(s, "%llx", &res) != 1) res = 0; fclose(s); }
-	if (res) {
-		/* second start: stop the thread, unregister, free everything */
-		u64 ctx = res + RT_CTX_OFF;
-		struct rt_ctx c;
-		peek_ctx(ctx, &c);
-		if (c.magic != RT_MAGIC) { remove(RT_STATE); return fail("rt: no driver at saved address (rebooted?)", res); }
-		if (c.mod_base && c.thread_state == 1) {
-			int mr = unload_module(ctx, c.mbox, c.mod_base);
-			fprintf(rep, "module unload: %d%s\n", mr, mr ? " (left in memory)" : "");
-		}
-		u64 qo = offsetof(struct rt_ctx, quit);
-		u64 qv = peek(ctx + (qo & ~7ULL));
-		poke(ctx + (qo & ~7ULL), (qo & 4) ? (qv | 1) : (qv | (1ULL << 32)));
-		for (int i = 0; i < 40; i++) {
-			peek_ctx(ctx, &c);
-			if (c.thread_state != 1) break;
-			usleep(50000);
-		}
-		usleep(100000);
-		step("rt: thread state", c.thread_state);
-		u64 tmp = 0;
-		if (load_rt(dir, RT_OP_UNREGISTER, ctx, &tmp)) return fail("rt: unregister payload failed", 0);
-		unload_payload(tmp);
-		report_rt(ctx);
-		peek_ctx(ctx, &c);
-		step("rt: unregister", (u64)(s64)c.unreg_ret);
-		if (c.unreg_ret == 0 && c.thread_state != 1) {
-			if (c.mbox) unload_payload(c.mbox);
-			unload_payload(res);
-			fprintf(rep, "driver stopped, unregistered and freed\n");
-		} else {
-			fprintf(rep, "WARNING: driver not fully stopped, left in memory (reboot clears it)\n");
-		}
-		remove(RT_STATE);
-		fclose(rep);
-		beep(2);
-		return 0;
-	}
-	u64 residence = 0;
-	int e = load_rt(dir, RT_OP_REGISTER, 0, &residence);
-	if (e) return fail("rt: load failed", e);
-	u64 ctx = residence + RT_CTX_OFF;
+	int e = rt_driver_load(L, 1);
+	if (e)
+		return fail("rt: driver load failed", e);
 	struct rt_ctx c;
-	peek_ctx(ctx, &c);
-	if (c.result != 0) {
-		/* nothing registered (no memory or no thread): free what exists */
-		report_rt(ctx);
-		if (c.thread_ret == 0 && c.thread_state == 1) {
-			fprintf(rep, "WARNING: registration failed with a running thread, left in memory\n");
-		} else {
-			if (c.mbox) unload_payload(c.mbox);
-			unload_payload(residence);
-		}
-		return fail("rt: driver start failed", c.result);
-	}
-	s = fopen(RT_STATE, "w");
-	if (s) { fprintf(s, "%llx %llu\n", (unsigned long long)residence, (unsigned long long)uptime_s()); fclose(s); }
-	/* a dongle already plugged in attaches right after the registration */
-	for (int i = 0; i < 30; i++) {
-		peek_ctx(ctx, &c);
+	for (int i = 0; i < 30; i++) {   /* a plugged-in dongle attaches right after the registration */
+		rt_peek_ctx(L->res + RT_CTX_OFF, &c);
 		if (c.attached)
 			break;
 		usleep(100000);
 	}
-	int fw = 0, mod = 1;
-	if (c.attached) {
-		if (c.dev_kind == RT_KIND_RT2800)
-			fw = poke_firmware(dir, c.mbox);
-		mod = load_module(dir, ctx, c.mbox, c.dev_kind, c.attach_calls);
+	int r = rt_sync(L);
+	report_rt(L);
+	fprintf(rep, "driver loaded; module: %d (%s)\n", r, r == RT_SYNC_STARTED ? rt_sync_name(L) : "no dongle yet");
+	return 0;
+}
+
+static int mode_rt(const char *dir)
+{
+	static struct rt_loader L;
+	L.dir = dir;
+	step("rt: modules", (u64)rt_scan(&L));
+	L.res = rt_driver_find();
+	int boot = rt_uptime_s() < BOOT_WINDOW_S;
+	step("rt: boot start", (u64)boot);
+	if (boot) {
+		if (L.res || !rt_enabled_file())
+			fprintf(rep, "boot: driver %s, nothing to do\n", L.res ? "already loaded" : "disabled");
+		else
+			rt_on(&L);
+		fclose(rep);
+		return 0;
 	}
-	usleep(500000);
-	report_rt(ctx);
-	fprintf(rep, "firmware staged: %d; module: %d (1 = no dongle yet: the plugin loads it on plug-in);"
-	        " driver resident, start the app again to remove it\n", fw, mod);
+	int on;
+	if (L.res) {
+		struct rt_ctx c;
+		rt_peek_ctx(L.res + RT_CTX_OFF, &c);
+		if (c.daemon) {
+			/* the plugin runs: switch in the kernel, the plugin does the rest */
+			on = !c.enabled;
+			rt_set_enabled(&L, on);
+			fprintf(rep, "switched %s (plugin active)\n", on ? "on" : "off");
+			report_rt(&L);
+		} else {
+			on = 0;
+			report_rt(&L);
+			int r = rt_driver_unload(&L);
+			fprintf(rep, "driver unload: %d%s\n", r, r ? " (left in memory, a reboot clears it)" : "");
+		}
+	} else {
+		on = 1;
+		if (rt_on(&L))
+			return -1;
+	}
+	rt_set_enabled_file(on);
 	fclose(rep);
-	if (uptime_s() >= BOOT_WINDOW_S)
-		beep(1);
+	popup(on ? "USB Wi-Fi driver: ON" : "USB Wi-Fi driver: OFF");
+	beep(on ? 1 : 2);
 	return 0;
 }
 

@@ -37,14 +37,19 @@ static inline void sync(void)
 	__asm__ volatile("sync" ::: "memory");
 }
 
-/* kind of a dongle from the ID table, 0 = not ours */
-static u32 dev_kind(u8 *base, u32 vidpid)
+static inline void event(struct rt_ctx *c)
+{
+	__atomic_fetch_add(&c->gen, 1, __ATOMIC_SEQ_CST);
+}
+
+/* module a dongle needs (ID table), 0 = not ours */
+static u32 dev_module(u8 *base, u32 vidpid)
 {
 	u32 *t = (u32 *)(base + RT_IDS_OFF);
 	u32 i;
 
 	if (!t[0])
-		return vidpid == 0x148F5370 ? RT_KIND_RT2800 : 0;
+		return vidpid == 0x148F5370 ? 1 : 0;
 	for (i = 0; i < RT_IDS_MAX && t[2 * i]; i++)
 		if (t[2 * i] == vidpid)
 			return t[2 * i + 1];
@@ -55,15 +60,15 @@ long rt_probe(u64 dev_id, u64 *out, u8 *base)
 {
 	struct rt_ctx *c = ctx_of(base);
 	u8 *d = (u8 *)CALL3(OPD_USBD_SCAN_DESC, dev_id, 0, 1); /* device descriptor */
-	u32 vidpid, kind;
+	u32 vidpid, mod;
 
 	c->probe_calls++;
 	if (!d)
 		return -1;
 	vidpid = (u32)(d[9] << 24 | d[8] << 16 | d[11] << 8 | d[10]);
 	c->last_vidpid = vidpid;
-	kind = dev_kind(base, vidpid);
-	if (!kind || c->attached)
+	mod = dev_module(base, vidpid);
+	if (!mod || c->attached)
 		return -1;   /* not ours, or another dongle is in use */
 	d = (u8 *)CALL3(OPD_USBD_SCAN_DESC, dev_id, d, 4); /* first interface */
 	if (!d)
@@ -78,7 +83,7 @@ long rt_probe(u64 dev_id, u64 *out, u8 *base)
 			c->setcfg_ret = (s32)CALL3(OPD_USBD_SET_CONFIG, usbd, dev, cfg);
 	}
 	c->dev_vidpid = vidpid;
-	c->dev_kind = kind;
+	c->dev_mod = mod;
 	*out = (u64)d;
 	return 0;
 }
@@ -126,10 +131,11 @@ long rt_attach(u64 dev_id, u8 *base)
 	if (c->pipe < 0)
 		return 0;
 	c->attached = 1;
-	/* MAC_CSR0 (ASIC version) as a liveness check; reuse the mailbox buffer
-	 * only if the thread is idle (attach normally runs before any command) */
-	if (c->dev_kind == RT_KIND_RT2800 && m && m->req == m->done && ctrl(c, 0xC0, 0x07, 0, 0x1000, 4, m->data) == 0)
+	/* MAC_CSR0 (ASIC version) of a Ralink dongle as a liveness check; reuse the mailbox
+	 * buffer only if the thread is idle (attach normally runs before any command) */
+	if ((c->dev_vidpid >> 16) == 0x148F && m && m->req == m->done && ctrl(c, 0xC0, 0x07, 0, 0x1000, 4, m->data) == 0)
 		c->asic = (u32)(m->data[3] << 24 | m->data[2] << 16 | m->data[1] << 8 | m->data[0]);
+	event(c);
 	return 0;
 }
 
@@ -142,7 +148,91 @@ long rt_detach(u64 dev_id, u8 *base)
 		return 0;
 	c->attached = 0;
 	c->pipe = -1; /* usbd closes the pipes of a removed device */
+	event(c);   /* the thread stops the module (must not block here) */
 	return 0;
+}
+
+/* Event syscall, in the context of the calling (loader) thread. */
+long rt_syscall(u64 op, u64 a, u64 b, u8 *base)
+{
+	struct rt_ctx *c = ctx_of(base);
+
+	(void)b;
+	if (op == RT_SC_NOTIFY) {
+		event(c);
+		return c->gen;
+	}
+	if (op != RT_SC_WAIT)
+		return -22;
+	__atomic_fetch_add(&c->waiters, 1, __ATOMIC_SEQ_CST);
+	/* timer sleep in the kernel, the same as the mailbox thread; no return to user space */
+	while (c->gen == (u32)a && c->sc_num && !c->quit)
+		CALL1(OPD_SLEEP_US, 10000);
+	__atomic_fetch_sub(&c->waiters, 1, __ATOMIC_SEQ_CST);
+	return c->gen;
+}
+
+static void hook_syscall(struct rt_ctx *c)
+{
+	volatile u64 *t = (volatile u64 *)SC_TABLE;
+	u32 n;
+
+	for (n = RT_SC_FIRST; n <= RT_SC_LAST; n++)
+		if (t[n] == SC_ENOSYS) {
+			c->sc_saved = SC_ENOSYS;
+			c->sc_num = n;
+			sync();
+			t[n] = (u64)c->d_sys;
+			sync();
+			return;
+		}
+}
+
+/* before the payload goes: nobody may enter or still sleep in rt_syscall */
+static void unhook_syscall(struct rt_ctx *t)
+{
+	volatile u64 *tab = (volatile u64 *)SC_TABLE;
+	u32 n = t->sc_num, i;
+
+	if (!n)
+		return;
+	t->sc_num = 0;   /* waiters leave their loop */
+	sync();
+	if (tab[n] == (u64)t->d_sys)
+		tab[n] = t->sc_saved;
+	sync();
+	for (i = 0; i < 300 && t->waiters; i++)
+		CALL1(OPD_SLEEP_US, 10000);
+}
+
+/* The kernel stops the module as soon as it no longer fits; the loader frees the block
+ * (mod_stale) and starts the right one. mod_exit is safe to repeat: -16 means a USB
+ * transfer still points into the module, so try again a little later. */
+static void check_module(struct rt_ctx *c)
+{
+	u64 base = c->mod_base;
+
+	if (!base || (c->attached && c->enabled && c->attach_calls == c->mod_attach))
+		return;
+	if (c->stop_due) {
+		c->stop_due--;
+		return;
+	}
+	c->mod_cmd = 0;   /* no more mailbox commands into it */
+	sync();
+	c->stop_ret = (s32)CALL1(((u64 *)base)[4], c);   /* mod_header.exit (header at offset 0) */
+	if (c->stop_ret && ++c->stop_tries < 50) {
+		c->stop_due = 50;   /* ~100 ms */
+		return;
+	}
+	/* stopped, or never stoppable (then the block stays allocated: a late callback lands safely) */
+	c->mod_base = 0;
+	c->mod_slot = 0;
+	if (!c->stop_ret)
+		c->mod_stale = base;
+	c->stop_tries = 0;
+	sync();
+	event(c);
 }
 
 static void execute(struct rt_ctx *c, struct mbox *m)
@@ -219,6 +309,7 @@ void rt_thread(struct rt_ctx *c, u8 *base)
 	c->thread_state = 1;
 	while (!c->quit) {
 		u32 req = m->req;
+		check_module(c);
 		if (req != m->done) {
 			__asm__ volatile("lwsync" ::: "memory");
 			execute(c, m);
@@ -250,6 +341,7 @@ long payload_entry(u8 *base, u64 *stubs)
 		return -1;
 	if (c->op == RT_OP_UNREGISTER) {
 		struct rt_ctx *t = (struct rt_ctx *)c->target;
+		unhook_syscall(t);
 		t->unreg_ret = (s32)CALL1(OPD_USBD_UNREGISTER_LDD, t->ldd);
 		c->result = t->unreg_ret;
 		return 0;
@@ -268,6 +360,7 @@ long payload_entry(u8 *base, u64 *stubs)
 	set_desc(c->d_detach, (u64)base + stubs[2]);
 	set_desc(c->d_cb, (u64)base + stubs[3]);
 	set_desc(c->d_thread, (u64)base + stubs[4]);
+	set_desc(c->d_sys, (u64)base + stubs[5]);
 	c->name[0] = 0x7274353337306476ULL; /* "rt5370dv" */
 	c->name[1] = 0;
 	c->tname[0] = 0x7274353337306D62ULL; /* "rt5370mb" */
@@ -286,5 +379,7 @@ long payload_entry(u8 *base, u64 *stubs)
 	}
 	c->reg_ret = (s32)CALL1(OPD_USBD_REGISTER_LDD, c->ldd);
 	c->result = c->reg_ret;
+	if (!c->reg_ret)
+		hook_syscall(c);
 	return 0;
 }

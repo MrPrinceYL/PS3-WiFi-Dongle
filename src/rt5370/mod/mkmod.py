@@ -1,13 +1,14 @@
-import sys
-import os
 #!/usr/bin/env python3
-"""mod.elf (linked at 0 with -q) -> rtmod.bin
+"""mod.elf (linked at 0 with -q) -> module image (rtmod.bin, rtlmod.bin, ...)
 Image format (big endian):
-  u64 magic 'RTMODIMG', u32 image_size, u32 mem_size, u32 nrelocs, u32 header_off, u64 reserved
-  image[image_size], then nrelocs x u32 offsets of 8-byte words to which the load address is added.
+  u64 magic 'RTMODIMG', u32 image_size, u32 mem_size, u32 nrelocs, u32 header_off, u32 meta_off, u32 meta_size
+  image[image_size], then nrelocs x u32 offsets of 8-byte words to which the load address is added,
+  then the meta block at meta_off: char name[32], char firmware[32], u32 nids, u32 ids[nids]
+  (from the backend's HW_META, section .modmeta). The loader reads only header and meta to
+  know which dongles a module drives.
 Only R_PPC64_ADDR64 and R_PPC64_TOC (absolute) need relocating; every other relocation is PC- or TOC-relative.
 Refuses anything else that depends on the load address."""
-import struct, sys
+import os, struct, sys
 
 R_PPC64_ADDR64 = 38
 RELATIVE = {10, 11, 12, 13, 14, 15, 16, 26, 27, 28, 29, 30, 31, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57,
@@ -63,9 +64,23 @@ def main(src, dst):
     for o in relocs:
         assert o % 8 == 0 and o + 8 <= img_size, f'reloc at {o:#x}'
     relocs = sorted(set(relocs))
-    hdr = struct.pack('>QIIIIQ', 0x52544D4F44494D47, img_size, mem_size, len(relocs), sym, 0)
-    open(dst, 'wb').write(hdr + img + b''.join(struct.pack('>I', o) for o in relocs))
-    print(f'{dst}: image {img_size:#x}, memory {mem_size:#x}, {len(relocs)} relocations, header at {sym:#x}')
+    ms = [s for s in secs if name(s[0]) == '.modmeta']
+    assert ms and ms[0][5] >= 68, '.modmeta (HW_META) missing'
+    m = e[ms[0][4]:ms[0][4] + ms[0][5]]
+    ids = []
+    for o in range(64, len(m) - 3, 4):
+        v, = struct.unpack_from('>I', m, o)
+        if not v:
+            break
+        ids.append(v)
+    assert ids and len(ids) < 256, f'{len(ids)} USB IDs'
+    meta = m[:64] + struct.pack('>I', len(ids)) + b''.join(struct.pack('>I', v) for v in ids)
+    body = img + b''.join(struct.pack('>I', o) for o in relocs)
+    hdr = struct.pack('>QIIIIII', 0x52544D4F44494D47, img_size, mem_size, len(relocs), sym, 32 + len(body), len(meta))
+    open(dst, 'wb').write(hdr + body + meta)
+    title = m[:32].split(b'\0')[0].decode()
+    print(f'{dst}: {title}, {len(ids)} USB IDs, image {img_size:#x}, memory {mem_size:#x}, '
+          f'{len(relocs)} relocations, header at {sym:#x}')
     if mem_size >= 0x1FF00:
         # a module at or above 128 KB froze the console twice on load (2026-12-20)
         os.remove(dst)
