@@ -91,7 +91,7 @@ The driver is a normal VSH plugin with its own folder. From the [latest release]
 
 **On/off:** either with the optional app **USB Wi-Fi Driver** (2 beeps = off, 1 beep = on, followed by an XMB notification), or by hand: write `0` or `1` into `/dev_hdd0/tmp/rtwifi_enabled.txt` and reboot. Deleting the app does not affect the driver.
 **Another dongle:** pull the old one, wait about two seconds, plug in the new one. An XMB notification names the dongle once it is ready.
-**Dongle pulled:** if no other dongle is plugged in within 10 seconds, the PS3 uses its internal Wi-Fi again; plugging a dongle in takes over again.
+**Dongle pulled:** if no other dongle is plugged in within 5 seconds, the PS3 uses its internal Wi-Fi again; plugging a dongle in takes over again.
 **Several dongles:** only one is used at a time, the first one the PS3 reports.
 **Uninstall:** remove the line from `boot_plugins.txt` and delete `/dev_hdd0/plugins/rtwifi/`; set the network profile back to wired if you use a cable.
 

@@ -2,11 +2,6 @@
 
 Versions are tagged in git (`v1.0.0`, …) and published as GitHub releases. From v2.1.0: a ZIP with the plugin folder and the optional app package (`.pkg`).
 
-## Unreleased
-
-**Changed**
-- A pulled dongle has 10 seconds (was 5) to be replaced before the PS3 uses its internal Wi-Fi again.
-
 ## v2.2.1 – 2026-12-21
 
 **New**

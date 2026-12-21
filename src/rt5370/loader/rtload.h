@@ -68,7 +68,7 @@ const char *rt_sync_name(struct rt_loader *L);
 /* No dongle took over the link a stopped module left (mbox link): tell the stack "link
  * lost", so it joins again through the internal Wi-Fi module. 1 = handed back, 0 = nothing
  * to hand back, < 0 = error. Call only while no module runs. */
-#define RT_HANDBACK_MS 10000  /* time a pulled dongle has to be replaced before the handback */
+#define RT_HANDBACK_MS 5000   /* time a pulled dongle has to be replaced before the handback */
 int rt_handback(struct rt_loader *L);
 
 u32 rt_wait(struct rt_loader *L, u32 seen);            /* blocks until ctx->gen != seen, at most ~1 s (then returns seen); RT_GONE */
