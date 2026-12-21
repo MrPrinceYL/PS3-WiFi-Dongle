@@ -5,7 +5,7 @@ A native driver for a USB Wi-Fi dongle on a PlayStation 3 with custom firmware. 
 > [!CAUTION]
 > **CRITICAL DISCLAIMER & HARDWARE NOTICE**
 >
-> ALL TESTS HAVE BEEN CONDUCTED EXCLUSIVELY ON MY SPECIFIC CONSOLE CONFIGURATION: a PS3 Slim CECH-2004B on firmware 4.84 Rebug (CEX kernel) with Cobra 8.1 and webMAN MOD 1.47.35, with a Ralink RT5370 dongle. NO OTHER MODEL, FIRMWARE, CFW/HEN SETUP OR DONGLE HAS BEEN TESTED.
+> ALL TESTS HAVE BEEN CONDUCTED EXCLUSIVELY ON MY SPECIFIC CONSOLE CONFIGURATION: a PS3 Slim CECH-2004B on firmware 4.84 Rebug (CEX kernel) with Cobra 8.1 and webMAN MOD 1.47.35, with a Ralink RT5370 and a Realtek RTL8192CU dongle. NO OTHER MODEL, FIRMWARE, CFW/HEN SETUP OR DONGLE HAS BEEN TESTED.
 >
 > This driver patches the running LV2 kernel in RAM. A crash, freeze or hang is possible on any untested setup. The software is provided "as is", without warranty of any kind. You use it entirely at your own risk; the author is not liable for any damage to your console, its data or your network. Back up your HDD and know how to recover (see "Recovery & Failsafe") before you install it.
 
