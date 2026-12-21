@@ -16,7 +16,7 @@ Goal: a Ralink RT5370 USB dongle (VID:PID `148F:5370`) replaces a PS3's broken i
 - **Router:** WPA2-PSK, CCMP, no PMF. The channel is given on the CLI when testing.
 - **PC:** Windows 11 with WSL Ubuntu (gcc 15, python3). PS3 toolchain under `/usr/local/ps3dev` (ppu-gcc 13.2, PSL1GHT).
 
-## Status (2026-12-20)
+## Status (2026-12-21, v2.2.1)
 
 | Step | Status |
 |---|---|
@@ -50,12 +50,13 @@ Goal: a Ralink RT5370 USB dongle (VID:PID `148F:5370`) replaces a PS3's broken i
 ## Architecture
 
 ```
-App EURUSNIF0 (PSL1GHT, src/eurus_sniffer/app)
-  ├─ 1st start: loads rtdrv.bin via Cobra sc8 0x6CE1 (RUN_PAYLOAD_DYNAMIC, ≤8 KB)
-  │             → driver payload: LDD "rt5370dv", mailbox thread "rt5370mb"
-  │             → puts rt2870.bin into the mailbox (mbox+MB_FW)
-  │             → loads rtmod.bin (~100 KB): alloc via MB_CALL, relocate, poke (syscall 7), MB_FLUSH, init
-  └─ 2nd start: module exit + free, stop thread, unregister LDD, free everything
+VSH plugin rtwifi.sprx (Cobra boot_plugins.txt, folder /dev_hdd0/plugins/rtwifi/, src/rt5370/plugin)
+  ├─ 15 s after XMB: kernel symbols (cache / 4.84 table / search), loads rtdrv.bin via Cobra sc8 0x6CE1 (≤8 KB)
+  │             → driver payload: LDD "rt5370dv", mailbox thread "rt5370mb", event syscall, sys_sm_shutdown hook
+  ├─ per attached dongle: module image (rtmod.bin / rtlmod.bin) by USB ID table, firmware into the mailbox,
+  │             alloc via MB_CALL, relocate, poke (syscall 7), MB_FLUSH, init
+  └─ loop: rt_sync + rt_wait (event syscall); frees stopped modules, hands the link back to the internal module
+App EURUSNIF0 (optional, src/eurus_sniffer/app): flips ctx->enabled (+ file); loads/unloads the driver only without the plugin
 PC (tools/*.py) ── webMAN /peek.lv2 /poke.lv2 ──► mailbox ──► driver thread ──► module (commands ≥ 0x100)
 ```
 
@@ -257,4 +258,6 @@ Results of the static analysis (read only, details in `docs/05` and `docs/06`):
 - **USB ports (user requirement):** console-tested 2026-12-21 (v2.2.1): ports 1 and 2, a 4-port hub, Mayflash `33DF:000C` next to the dongle, hot-plug and boot. The earlier "port 2 never offered" case (usbd offered 2 other devices, not the dongle; `rt_probe` unchanged since 20.12) did not come back: below our driver, cause unknown.
 - **Several dongles at once:** only the first one offered is used (`rt_probe` refuses others while one is attached). Pulling it does not switch to the second (usbd offers a device only once): it needs re-plugging. Future goal.
 
-Next goal: console test (`docs/08`), then 11n rates, then more dongles.
+**Current state (2026-12-21):** v2.2.1 released (tag `v2.2.1`, `891aa96`; ZIP + optional app PKG). The console runs exactly the v2.2.1 files. Repository renamed to `MrPrinceYL/PS3-WiFi-Dongle` (remote updated; local folder stays `E:\PS3-Wifi`). Handback delay stays 5 s (user tried 10 s, went back). The user paused the project here.
+
+Next goals when resumed (user's priorities): several dongles at once and more dongle models are future goals, not urgent; other firmwares cannot be tested; WPA3/TKIP/PMF not needed. 11n rates remain the largest open improvement.
