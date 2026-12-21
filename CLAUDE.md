@@ -260,4 +260,8 @@ Results of the static analysis (read only, details in `docs/05` and `docs/06`):
 
 **Current state (2026-12-21):** v2.2.1 released (tag `v2.2.1`, `891aa96`; ZIP + optional app PKG). The console runs exactly the v2.2.1 files. Repository renamed to `MrPrinceYL/PS3-WiFi-Dongle` (remote updated; local folder stays `E:\PS3-Wifi`). Handback delay stays 5 s (user tried 10 s, went back). The user paused the project here.
 
-Next goals when resumed (user's priorities): several dongles at once and more dongle models are future goals, not urgent; other firmwares cannot be tested; WPA3/TKIP/PMF not needed. 11n rates remain the largest open improvement.
+Next goals in the user's order of priority (set 2026-12-21):
+1. Several dongles at once: when the active one is pulled, a second plugged-in dongle takes over by itself (usbd offers a device only once; `rt_probe` refuses others while one is attached).
+2. 11n (HT) rates for both chips (speed).
+3. More dongle models (MT7601U, RTL8188EU/FU).
+Not pursued: other firmwares (cannot be tested), WPA3/TKIP/PMF (not needed).
