@@ -4,7 +4,7 @@ Versions are tagged in git (`v1.0.0`, …) and published as GitHub releases with
 
 ## v2.0.0 – 2026-12-21
 
-Tested on the console listed in the README (CECH-2004B, 4.84 Rebug CEX, Cobra 8.1) with a Ralink RT5370.
+Tested on the console listed in the README (CECH-2004B, 4.84 Rebug CEX, Cobra 8.1) with a Ralink RT5370 and a Realtek RTL8192CU dongle.
 
 **New**
 - Multi-dongle design: each chip is a self-describing kernel module (`rtmod.bin` for Ralink RT5370, `rtlmod.bin` for the Realtek RTL8192CU family). The plugin starts the module that fits the plugged-in dongle.
@@ -20,7 +20,6 @@ Tested on the console listed in the README (CECH-2004B, 4.84 Rebug CEX, Cobra 8.
 - Power-off and reboot are clean with the driver loaded: the driver takes everything it added down first.
 
 **Known issues**
-- RTL8192CU: the tested dongle stops answering USB control transfers after a while or during init (its hardware is known to overheat). Not usable; RT5370 recommended.
 - The dongle must be in a USB port the PS3 offers to the driver; with another device in port 1 the dongle in port 2 was not seen. Hubs and extension cables are untested.
 - 802.11g only (up to 54 Mbit/s), WPA2-PSK/CCMP only.
 

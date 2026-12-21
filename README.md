@@ -15,7 +15,7 @@ A native driver for a USB Wi-Fi dongle on a PlayStation 3 with custom firmware. 
 |---|---|
 | Tested console | CECH-2004B (Slim), FW 4.84 Rebug (CEX kernel), Cobra 8.1, webMAN MOD 1.47.35 |
 | Version | v2.0.0 (2026-12-21), see [CHANGELOG.md](CHANGELOG.md) and the [releases](https://github.com/MrPrinceYL/PS3-Wifi/releases) |
-| Supported dongles | Ralink RT5370 (`148F:5370`, tested, recommended). Realtek RTL8192CU/RTL8188CU family (`0BDA:8178` and 72 more IDs): starts and connects, but the tested dongle drops out (faulty hardware), so unconfirmed |
+| Supported dongles | Ralink RT5370 (`148F:5370` and 23 more IDs) and Realtek RTL8192CU/RTL8188CU family (`0BDA:8178` and 72 more IDs); one dongle of each chip tested |
 | Dongle swap | dongles can be changed while the console runs (pull the old one, plug in the new one): the plugin loads the matching module. Tested |
 | Working | autostart at boot, XMB scan/connect, WPA2-PSK (CCMP, hardware encryption), DHCP, incoming connections (ping, FTP, webMAN), YouTube |
 | Firmware | kernel symbols are found at load time (see "Firmware" below); tested on 4.84 CEX only |
@@ -106,7 +106,7 @@ Only 4.84 CEX has been tested. Other firmwares (DEX, 4.8x–4.9x) work only if t
 
 ## Limitations and open points
 
-- **Dongles:** only RT5370 and the RTL8192CU family (the latter unconfirmed, see the status table). Planned: MT7601U, RTL8188EU/FU. RTL8192CU chips of the first revision (A-cut) are refused (their firmware is not embedded, for lack of module space).
+- **Dongles:** only RT5370 and the RTL8192CU family. Planned: MT7601U, RTL8188EU/FU. RTL8192CU chips of the first revision (A-cut) are refused (their firmware is not embedded, for lack of module space).
 - **Speed:** 802.11g only (up to 54 Mbit/s, about 1.5 MB/s measured); no 11n rates yet, although both chips support them.
 - **Security:** WPA2-PSK with CCMP only. No WPA3/SAE, no TKIP-only networks, no WEP, no PMF.
 - **Firmwares:** other firmwares than 4.84 CEX are supported in principle but unverified; structure offsets in the network stack are assumed unchanged.
