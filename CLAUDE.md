@@ -254,6 +254,7 @@ Results of the static analysis (read only, details in `docs/05` and `docs/06`):
 - More dongles: MT7601U, RTL8188EU/FU. RTL8192CU A-cut firmware (module space).
 - WPA3/SAE, TKIP, PMF are not supported.
 - Other firmwares unverified (no console).
-- **USB ports (user requirement, 2026-12-21, not the current priority):** the dongle must work on every port, also through extension cables and hubs. On 2026-12-21 the RT5370 in port 2 (Mayflash adapter `33DF:000C` in port 1) was never offered to our LDD (2 probes, both not the dongle); in port 1 it works.
+- **USB ports (user requirement):** console-tested 2026-12-21 (v2.2.1): ports 1 and 2, a 4-port hub, Mayflash `33DF:000C` next to the dongle, hot-plug and boot. The earlier "port 2 never offered" case (usbd offered 2 other devices, not the dongle; `rt_probe` unchanged since 20.12) did not come back: below our driver, cause unknown.
+- **Several dongles at once:** only the first one offered is used (`rt_probe` refuses others while one is attached). Pulling it does not switch to the second (usbd offers a device only once): it needs re-plugging. Future goal.
 
 Next goal: console test (`docs/08`), then 11n rates, then more dongles.

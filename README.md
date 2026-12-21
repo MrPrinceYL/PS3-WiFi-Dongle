@@ -14,9 +14,10 @@ A native driver for a USB Wi-Fi dongle on a PlayStation 3 with custom firmware. 
 | | |
 |---|---|
 | Tested console | CECH-2004B (Slim), FW 4.84 Rebug (CEX kernel), Cobra 8.1, webMAN MOD 1.47.35 |
-| Version | v2.0.0 (2026-12-21), see [CHANGELOG.md](CHANGELOG.md) and the [releases](https://github.com/MrPrinceYL/PS3-Wifi/releases) |
+| Version | v2.2.1 (2026-12-21), see [CHANGELOG.md](CHANGELOG.md) and the [releases](https://github.com/MrPrinceYL/PS3-Wifi/releases) |
 | Supported dongles | Ralink RT5370 (`148F:5370` and 23 more IDs) and Realtek RTL8192CU/RTL8188CU family (`0BDA:8178` and 72 more IDs); one dongle of each chip tested |
 | Dongle swap | dongles can be changed while the console runs (pull the old one, plug in the new one): the plugin loads the matching module. Tested |
+| USB ports | both front ports and a USB hub, also with other USB devices plugged in. Tested |
 | Working | autostart at boot, XMB scan/connect, WPA2-PSK (CCMP, hardware encryption), DHCP, incoming connections (ping, FTP, webMAN), YouTube |
 | Firmware | kernel symbols are found at load time (see "Firmware" below); tested on 4.84 CEX only |
 | Safety | runs in RAM only. The driver stops itself before power-off or reboot (hook on `sys_sm_shutdown`). If loading fails during boot, it switches itself off on the next boot |
@@ -90,6 +91,8 @@ The driver is a normal VSH plugin with its own folder. From the [latest release]
 
 **On/off:** either with the optional app **USB Wi-Fi Driver** (2 beeps = off, 1 beep = on, followed by an XMB notification), or by hand: write `0` or `1` into `/dev_hdd0/tmp/rtwifi_enabled.txt` and reboot. Deleting the app does not affect the driver.
 **Another dongle:** pull the old one, wait about two seconds, plug in the new one. An XMB notification names the dongle once it is ready.
+**Dongle pulled:** if no other dongle is plugged in within 5 seconds, the PS3 uses its internal Wi-Fi again; plugging a dongle in takes over again.
+**Several dongles:** only one is used at a time, the first one the PS3 reports.
 **Uninstall:** remove the line from `boot_plugins.txt` and delete `/dev_hdd0/plugins/rtwifi/`; set the network profile back to wired if you use a cable.
 
 ## Recovery & Failsafe
@@ -120,7 +123,6 @@ Only 4.84 CEX has been tested. Other firmwares (DEX, 4.8x–4.9x) work only if t
 - **Security:** WPA2-PSK with CCMP only. No WPA3/SAE, no TKIP-only networks, no WEP, no PMF.
 - **Firmwares:** other firmwares than 4.84 CEX are supported in principle but unverified; structure offsets in the network stack are assumed unchanged.
 - **One dongle at a time.** With the wireless network profile, the PS3 has no network while the driver is off.
-- **USB ports:** with another device in port 1, the dongle in port 2 was never offered to the driver. Hubs and extension cables are untested.
 - The development tools (EurusCom sniffer, `tools/*.py`) use fixed 4.84 addresses.
 
 ## Legal

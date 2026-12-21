@@ -2,10 +2,13 @@
 
 Versions are tagged in git (`v1.0.0`, …) and published as GitHub releases. From v2.1.0: a ZIP with the plugin folder and the optional app package (`.pkg`).
 
-## Unreleased
+## v2.2.1 – 2026-12-21
 
 **New**
 - Pulling the dongle hands the network back to the internal Wi-Fi module: if no other dongle is plugged in within 5 seconds, the XMB is told the link is lost and joins again through the internal module. Switching the driver off with the app hands it back at once. Plugging a dongle in again takes over as before.
+
+**Tested**
+- Both front USB ports, a 4-port USB hub, another USB device plugged in next to the dongle, hot-plugging and rebooting with the dongle in any of them.
 
 **Fixed**
 - Pulling the dongle left the stopped module in kernel memory (about 128 KB each time) and showed no "dongle removed" notification. usbd already drops all transfers of a removed device without a callback, so the module is now freed. A stopped module also no longer closes its old pipe numbers, which may already belong to the next dongle.
