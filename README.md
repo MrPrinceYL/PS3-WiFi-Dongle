@@ -74,7 +74,7 @@ Firmware is not included. Get it from [linux-firmware](https://git.kernel.org/pu
 
 ## Installation
 
-Download `PS3_USB_WiFi_Driver.pkg` and `rtwifi.sprx` from the [latest release](https://github.com/MrPrinceYL/PS3-Wifi/releases/latest). Details: `docs/03_Installation.md`, "Variant 1". In short:
+Download `PS3_USB_WiFi_Driver_v<version>.pkg` and `rtwifi.sprx` from the [latest release](https://github.com/MrPrinceYL/PS3-Wifi/releases/latest). Details: `docs/03_Installation.md`, "Variant 1". In short:
 1. Install the PKG (Package Manager → Install Package Files).
 2. Copy `rtwifi.sprx` to `/dev_hdd0/plugins/` and add the line `/dev_hdd0/plugins/rtwifi.sprx` to `/dev_hdd0/boot_plugins.txt`.
 3. Write `1` into `/dev_hdd0/tmp/rtwifi_enabled.txt`.
