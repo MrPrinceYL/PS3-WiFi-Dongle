@@ -231,6 +231,13 @@ Results of the static analysis (read only, details in `docs/05` and `docs/06`):
 
 **Console test prepared (2026-12-20):** `docs/08_Console_Test_Plan.md` + `tools/console_test.py` (`pre`, `deploy` with backups, `boot`, `swap`, `toggle`, `log`, `rollback`). Rollback files of the version on the console (`82a9cf4`): `build/rollback/` (PKG, plugin, bins; local only).
 
+**Console test 2026-12-21 (`docs/08`):**
+- ✅ Symbols from the 4.84 table, driver, event syscall 880, RT5370 connects (cable pulled: ping 0 % loss, ~0.4 MB/s down, ~1.6 MB/s up).
+- ✅ Hot-swap RT5370 ↔ RTL8192CU: the plugin stops/frees one module and starts the other.
+- ✅ App on/off with the plugin active (2 beeps = off, 1 beep = on). Once the network did not come back after "on"; not reproduced.
+- ❌ RTL8192CU: after the LDO write (`REG_LDOA15_CTRL`, `init_phy_bb`) or at runtime, the dongle stops answering control transfers (result 0x20, later timeouts), also on a fresh pipe. Once it ran for minutes until a group rekey. Looks like power/hardware; open.
+- ❌ App popup goes via webMAN localhost and was not shown; use the plugin's notification instead.
+
 **Open points (after the console test):**
 - 11n (HT) rates for both chips (largest gain: speed).
 - More dongles: MT7601U, RTL8188EU/FU. RTL8192CU A-cut firmware (module space).
