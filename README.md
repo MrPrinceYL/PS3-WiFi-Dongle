@@ -11,7 +11,7 @@ A native driver for a USB Wi-Fi dongle on a PlayStation 3 with custom firmware. 
 
 ## Status
 
-| | |
+| Topic | Status |
 |---|---|
 | Tested console | CECH-2004B (Slim), FW 4.84 Rebug (CEX kernel), Cobra 8.1, webMAN MOD 1.47.35 |
 | Version | v2.2.1 (2026-12-21), see [CHANGELOG.md](CHANGELOG.md) and the [releases](https://github.com/MrPrinceYL/PS3-WiFi-Dongle/releases) |
@@ -47,8 +47,8 @@ The Slim's internal Wi-Fi is itself a USB device (`054C:036F`) that LV2 drives t
 
 | Path | Content |
 |---|---|
-| `src/rt5370/drv/` | resident LV2 payload: USB LDD, mailbox |
-| `src/rt5370/mod/` | kernel module: chip control, network stack glue (`net.c`), shutdown hook |
+| `src/rt5370/drv/` | resident LV2 payload: USB LDD, mailbox, event syscall, shutdown hook |
+| `src/rt5370/mod/` | kernel module: chip control, network stack glue (`net.c`) |
 | `src/rt5370/core/` | platform-independent core: chip interface `hw.h`, RT5370 backend (from Linux `rt2800lib`), station (`sta.c`), WPA2 crypto |
 | `src/rtl8192cu/core/` | Realtek RTL8192CU backend (from Linux `rtl8xxxu`, extracted by `tools/extract_rtl8xxxu.py`) |
 | `src/rt5370/loader/` | loader shared by plugin and app: kernel symbol resolver (`syms.c`), module index, driver load/unload, module start |
