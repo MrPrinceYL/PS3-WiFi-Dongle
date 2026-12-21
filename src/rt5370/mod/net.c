@@ -867,6 +867,22 @@ static int bring_up(void)
 	if ((r = hooks_install()))
 		return r;
 	ns.boot_step = 6;
+	struct mb_link *lk = &((struct mbox *)ctx->mbox)->link;
+	if (lk->magic == MB_LINK_MAGIC) {
+		/* the module before us was joined: join the same network again, the stack keeps
+		 * its link (no events, so the XMB shows no connection error) */
+		lk->magic = 0;
+		tgt_ssid_len = lk->ssid_len;
+		memcpy(tgt_ssid, lk->ssid, sizeof tgt_ssid);
+		memcpy(tgt_pass, lk->pass, sizeof tgt_pass);
+		tgt_ch = lk->channel;
+		memset(lk, 0, sizeof *lk);
+		memcpy(mod_sta.me, ns.mac, 6);
+		if (!(ns.conn_ret = sta_connect(&mod_sta, tgt_ssid, tgt_ssid_len, tgt_ch ? tgt_ch : 1, tgt_pass))) {
+			ns.links++;
+			return 0;
+		}
+	}
 	{   /* "link lost": netctl then scans and joins again, now through the dongle */
 		u8 z[4] = {0};
 		event(EV_TAG_WL, EV_DEAUTH, z, 4);
@@ -912,8 +928,17 @@ static void net_thread(u64 arg)
 			K1(OPD_SLEEP_US, 2000);
 	}
 	hooks_remove();
-	if (mod_sta.connected)
+	if (mod_sta.connected) {
+		struct mb_link *lk = &((struct mbox *)ctx->mbox)->link;
+		memset(lk, 0, sizeof *lk);
+		lk->ssid_len = tgt_ssid_len;
+		lk->channel = mod_sta.channel;
+		memcpy(lk->ssid, tgt_ssid, sizeof tgt_ssid);
+		memcpy(lk->pass, tgt_pass, sizeof tgt_pass);
+		sync_all();
+		lk->magic = MB_LINK_MAGIC;
 		sta_disconnect(&mod_sta);
+	}
 	if (rx_pkt) {
 		K2(OPD_PKT_FREE, 0, rx_pkt);
 		rx_pkt = 0;

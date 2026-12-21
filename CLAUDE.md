@@ -238,11 +238,16 @@ Results of the static analysis (read only, details in `docs/05` and `docs/06`):
 - ❌ RTL8192CU: after the LDO write (`REG_LDOA15_CTRL`, `init_phy_bb`) or at runtime, the dongle stops answering control transfers (result 0x20, later timeouts), also on a fresh pipe. Once it ran for minutes until a group rekey. Looks like power/hardware; open.
 - ❌ App popup goes via webMAN localhost and was not shown; use the plugin's notification instead.
 
+**2026-12-21, later (v2.0.0):**
+- ✅ Power-off/reboot with the driver loaded is clean (XMB menu and power button). Cause of the hang: the plugin thread in the event syscall; the semaphore wait now ends on any refusal but the timeout (0x8001000B), and the driver hooks syscall 379 itself (stops module, releases the event syscall, ends the mailbox thread). The module no longer hooks 379.
+- ✅ App on/off: "USB Wi-Fi: off" / "... active" notifications from the plugin once the XMB is in front for 4 s.
+- ✅ No XMB error 8013013D after "on": the stopping module stores the joined network in `mbox->link`, the next module rejoins silently instead of sending "link lost".
+- App renamed "USB Wi-Fi Driver", package `PS3_USB_WiFi_Driver.pkg`, APP_VER 02.00. Releases v1.0.0 (`82a9cf4`) and v2.0.0 on GitHub.
+
 **Open points (after the console test):**
 - 11n (HT) rates for both chips (largest gain: speed).
 - More dongles: MT7601U, RTL8188EU/FU. RTL8192CU A-cut firmware (module space).
 - WPA3/SAE, TKIP, PMF are not supported.
-- No prebuilt release / end-user guide.
 - Other firmwares unverified (no console).
 - **USB ports (user requirement, 2026-12-21, not the current priority):** the dongle must work on every port, also through extension cables and hubs. On 2026-12-21 the RT5370 in port 2 (Mayflash adapter `33DF:000C` in port 1) was never offered to our LDD (2 probes, both not the dongle); in port 1 it works.
 

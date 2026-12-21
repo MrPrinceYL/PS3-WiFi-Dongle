@@ -80,7 +80,17 @@ struct mbox {               /* separate kernel block of MB_SIZE */
 	u32 pad[3];
 	u8 data[MB_MAXLEN]; /* at MB_DATA */
 	u8 fw[MB_MAXLEN];   /* at MB_FW, filled by the app */
+	/* The network the stack was joined to when a module stopped (switched off, dongle
+	 * swapped). The next module joins it again by itself: the stack never saw the link go,
+	 * so it must not be told "link lost" (the XMB would show a connection error). */
+	struct mb_link {
+		u32 magic;      /* MB_LINK_MAGIC while valid */
+		u8 ssid_len, channel, pad[2];
+		u8 ssid[32];
+		char pass[68];
+	} link;
 };
+#define MB_LINK_MAGIC 0x4C494E4Bu   /* "LINK" */
 
 struct rt_ctx {             /* at payload + RT_CTX_OFF */
 	u64 magic;
@@ -138,5 +148,6 @@ _Static_assert(__builtin_offsetof(struct rt_ctx, mod_slot) % 8 == 0, "mod_slot/m
 _Static_assert(__builtin_offsetof(struct rt_ctx, enabled) % 8 == 0, "enabled/daemon poked as one u64");
 _Static_assert(__builtin_offsetof(struct mbox, data) == MB_DATA, "mbox layout");
 _Static_assert(__builtin_offsetof(struct mbox, fw) == MB_FW, "mbox layout");
+_Static_assert(sizeof(struct mbox) <= MB_SIZE, "mbox layout");
 #endif
 #endif
