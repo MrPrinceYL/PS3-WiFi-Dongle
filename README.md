@@ -27,8 +27,8 @@ A native driver for a USB Wi-Fi dongle on a PlayStation 3 with custom firmware. 
 ## How it works
 
 ```
-VSH plugin rtwifi.sprx (Cobra boot_plugins.txt)
-  ├─ reads the module images in USRDIR: each names the USB IDs it drives
+VSH plugin rtwifi.sprx (Cobra boot_plugins.txt), folder /dev_hdd0/plugins/rtwifi/
+  ├─ reads the module images in its folder: each names the USB IDs it drives
   ├─ loads rtdrv.bin (LV2 payload, ≤ 8 KB): USB LDD for those IDs, mailbox thread, event syscall
   └─ blocks on a kernel semaphore in the event syscall (no polling); on attach / detach / switch it starts the module the dongle needs:
        rtmod.bin  (Ralink RT5370)       ─┐ chip backend (core/hw.h) + 802.11 station, WPA2,
@@ -38,7 +38,7 @@ VSH plugin rtwifi.sprx (Cobra boot_plugins.txt)
 
 The work is split like udev and modprobe on Linux. The kernel side stops a module the moment it no longer fits (dongle pulled, re-plugged, switched off), because that needs no files. Starting one needs its image from the HDD, so the plugin does it when the driver's event wakes it (`src/rt5370/loader`, shared with the app). The loader compares what runs with what should run, so bursts of events need no special care.
 
-Modules describe themselves (`HW_META` in each backend: name, firmware file, USB IDs). A new chip is a new backend and a new `*.bin` in USRDIR. Driver, plugin and app stay as they are. Only one dongle is used at a time: pull the old one before plugging in the new one.
+Modules describe themselves (`HW_META` in each backend: name, firmware file, USB IDs). A new chip is a new backend and a new `*.bin` in the plugin folder. Driver, plugin and app stay as they are. Only one dongle is used at a time: pull the old one before plugging in the new one.
 
 The Slim's internal Wi-Fi is itself a USB device (`054C:036F`) that LV2 drives through the `jupiter_wlan` driver. The replacement driver answers its commands (EurusCom) itself and feeds packets directly into the `sys_netdev` queue. To netctl and the XMB it looks like the original module. The analysis is in `docs/05` to `docs/07`.
 
@@ -52,7 +52,7 @@ The Slim's internal Wi-Fi is itself a USB device (`054C:036F`) that LV2 drives t
 | `src/rtl8192cu/core/` | Realtek RTL8192CU backend (from Linux `rtl8xxxu`, extracted by `tools/extract_rtl8xxxu.py`) |
 | `src/rt5370/loader/` | loader shared by plugin and app: kernel symbol resolver (`syms.c`), module index, driver load/unload, module start |
 | `src/rt5370/plugin/` | VSH plugin: autostart and dongle changes |
-| `src/eurus_sniffer/` | loader app EURUSNIF0 (on/off switch) and EurusCom capture |
+| `src/eurus_sniffer/` | optional app EURUSNIF0 (on/off switch) and the EurusCom capture tools |
 | `tools/` | build, deploy, diagnostic and console test tools (Python, via webMAN); `gen_syms.py` makes the symbol patterns |
 | `docs/` | feasibility, diagnosis, installation, LV2 analysis, protocol, console test plan (`08`) |
 | `bridge/` | alternative without CFW: Raspberry Pi or Windows PC as a Wi-Fi bridge |
@@ -62,8 +62,8 @@ The Slim's internal Wi-Fi is itself a USB device (`054C:036F`) that LV2 drives t
 Requirement: the PS3 toolchain (ppu-gcc, PSL1GHT) under `/usr/local/ps3dev`, e.g. in WSL (`tools/build_toolchain.sh`).
 
 ```bash
-bash tools/build_sniffer.sh                        # driver, module, app, PKG
-bash /mnt/<path>/tools/build_plugin.sh             # rtwifi.sprx
+bash tools/build_sniffer.sh                        # driver, modules, plugin → build/rtwifi/; app PKG
+python tools/make_release.py v2.1.0                # release ZIP + PKG in build/release/v2.1.0/
 ```
 
 Firmware is not included. Get it from [linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git):
@@ -74,14 +74,23 @@ Firmware is not included. Get it from [linux-firmware](https://git.kernel.org/pu
 
 ## Installation
 
-Download `PS3_USB_WiFi_Driver_v<version>.pkg` and `rtwifi.sprx` from the [latest release](https://github.com/MrPrinceYL/PS3-Wifi/releases/latest). Details: `docs/03_Installation.md`, "Variant 1". In short:
-1. Install the PKG (Package Manager → Install Package Files).
-2. Copy `rtwifi.sprx` to `/dev_hdd0/plugins/` and add the line `/dev_hdd0/plugins/rtwifi.sprx` to `/dev_hdd0/boot_plugins.txt`.
-3. Write `1` into `/dev_hdd0/tmp/rtwifi_enabled.txt`.
-4. Reboot, wait for "USB Wi-Fi: Ralink RT5370 active", then set up your Wi-Fi in the XMB (Network Settings → Wireless).
+The driver is a normal VSH plugin with its own folder. From the [latest release](https://github.com/MrPrinceYL/PS3-Wifi/releases/latest) download `PS3_USB_WiFi_Driver_v<version>.zip` (required) and, if you want an on/off switch in the XMB, `PS3_USB_WiFi_Driver_App_v<version>.pkg` (optional).
 
-**On/off:** start the app **USB Wi-Fi Driver**: 2 beeps = off, 1 beep = on; an XMB notification follows.
+1. Copy the contents of the ZIP to the root of the HDD (e.g. via FTP). This creates:
+   ```
+   /dev_hdd0/plugins/rtwifi/rtwifi.sprx   plugin
+   /dev_hdd0/plugins/rtwifi/rtdrv.bin     driver (loaded into LV2)
+   /dev_hdd0/plugins/rtwifi/rtmod.bin     module: Ralink RT5370
+   /dev_hdd0/plugins/rtwifi/rtlmod.bin    module: Realtek RTL8192CU family
+   /dev_hdd0/plugins/rtwifi/rt2870.bin    Ralink firmware
+   /dev_hdd0/tmp/rtwifi_enabled.txt       "1" = on
+   ```
+2. Add the line `/dev_hdd0/plugins/rtwifi/rtwifi.sprx` to `/dev_hdd0/boot_plugins.txt`.
+3. Reboot, wait for "USB Wi-Fi: Ralink RT5370 active", then set up your Wi-Fi in the XMB (Network Settings → Wireless).
+
+**On/off:** either with the optional app **USB Wi-Fi Driver** (2 beeps = off, 1 beep = on, followed by an XMB notification), or by hand: write `0` or `1` into `/dev_hdd0/tmp/rtwifi_enabled.txt` and reboot. Deleting the app does not affect the driver.
 **Another dongle:** pull the old one, wait about two seconds, plug in the new one. An XMB notification names the dongle once it is ready.
+**Uninstall:** remove the line from `boot_plugins.txt` and delete `/dev_hdd0/plugins/rtwifi/`; set the network profile back to wired if you use a cable.
 
 ## Recovery & Failsafe
 
@@ -117,5 +126,5 @@ Only 4.84 CEX has been tested. Other firmwares (DEX, 4.8x–4.9x) work only if t
 ## Legal
 
 - License: GPL-2.0-or-later. The chip backends are derived from Linux `rt2x00` and `rtl8xxxu`.
-- This repository contains no Sony software, no LV2 dumps and no firmware binaries. The release packages contain the chip firmware from [linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git) (`rt2870.bin`, Ralink/MediaTek; `rtl8192cufw_TMSC.bin`/`_B.bin`, Realtek), redistributed unmodified in binary form under their licences there (`LICENCE.ralink-firmware.txt`, `LICENCE.rtlwifi_firmware.txt`).
+- This repository contains no Sony software, no LV2 dumps and no firmware binaries. The release packages contain the chip firmware from [linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git) (`rt2870.bin`, Ralink/MediaTek; `rtl8192cufw_TMSC.bin`/`_B.bin`, Realtek), redistributed unmodified in binary form under their licences there (`LICENCE.ralink-firmware.txt`, `LICENCE.rtlwifi-firmware.txt`, included in the plugin folder).
 - Use at your own risk. Tested only on the console listed above.

@@ -25,7 +25,6 @@ SYS_MODULE_INFO(rtwifi, 0, 1, 0);
 SYS_MODULE_START(plugin_start);
 SYS_MODULE_STOP(plugin_stop);
 
-#define DIR        "/dev_hdd0/game/EURUSNIF0/USRDIR"
 #define RT_GUARD   "/dev_hdd0/tmp/rtwifi_boot.txt"
 #define RT_LOG     "/dev_hdd0/tmp/rtwifi_plugin.txt"
 
@@ -107,7 +106,7 @@ static void run(vsh_plugin_thread *t)
 {
 	if (!pause_ms(t, 15000))   /* let the XMB and webMAN finish starting */
 		return;
-	L.dir = DIR;
+	L.dir = RT_DIR;
 	L.guard = RT_GUARD;
 	rt_log("modules", rt_scan(&L));
 	if (start_driver()) {

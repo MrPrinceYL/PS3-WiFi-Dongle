@@ -343,6 +343,10 @@ static int mode_rt(const char *dir)
 	L.dir = dir;
 	step("rt: modules", (u64)rt_scan(&L));
 	L.res = rt_driver_find();
+	if (!L.res && !L.nmod) {
+		popup("USB Wi-Fi: plugin not installed (" RT_DIR ")");
+		return fail("no driver files in " RT_DIR, 0);
+	}
 	struct rt_ctx c;
 	if (L.res)
 		rt_peek_ctx(L.res + RT_CTX_OFF, &c);
@@ -388,11 +392,20 @@ static int mode_rt(const char *dir)
 	return 0;
 }
 
+/* The app is the optional on/off switch of the rtwifi plugin (mode "rt", the default). The
+ * driver files are the plugin's (RT_DIR): deleting the app changes nothing about them.
+ * Other modes (MODE_FILE) are the developer's EurusCom capture tools, LV2 4.84 CEX only. */
 int main(int argc, char **argv)
 {
 	remove("/dev_hdd0/tmp/eurus_sniffer.steps");
 	step("start", 0);
 	rep = fopen(REPORT, "w");
+	char mode[16] = "rt";
+	FILE *mf = fopen(MODE_FILE, "r");
+	if (mf) { if (!fgets(mode, sizeof mode, mf)) strcpy(mode, "rt"); fclose(mf); }
+	step(mode, 0);
+	if (!strncmp(mode, "rt", 2))
+		return mode_rt(RT_DIR);
 	char dir[512] = "/dev_hdd0/game/EURUSNIF0/USRDIR";
 	if (argc > 0 && argv[0]) {
 		strncpy(dir, argv[0], sizeof dir - 1);
@@ -409,15 +422,6 @@ int main(int argc, char **argv)
 		return fail("lv2 peek (syscall 6) unavailable or not LV2 4.84 CEX; enable lv2 peek/poke in Rebug Toolbox", 0);
 	if (residence)
 		return dump_and_remove(residence);
-	{
-		FILE *rs = fopen(RT_STATE, "r");
-		if (rs) { fclose(rs); return mode_rt(dir); }
-	}
-	char mode[16] = "dry";
-	FILE *mf = fopen(MODE_FILE, "r");
-	if (mf) { if (!fgets(mode, sizeof mode, mf)) strcpy(mode, "dry"); fclose(mf); }
-	step(mode, 0);
 	if (!strncmp(mode, "noop", 4)) return test_noop();
-	if (!strncmp(mode, "rt", 2)) return mode_rt(dir);
 	return install(dir, strncmp(mode, "hook", 4) != 0);
 }

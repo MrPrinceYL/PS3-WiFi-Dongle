@@ -5,17 +5,17 @@
 Runs in RAM only. A reboot without the plugin entry restores the original state.
 
 **Installation**
-1. Install the package `PS3_USB_WiFi_Driver.pkg` (app EURUSNIF0 with `rtdrv.bin`, `rtmod.bin`, `rt2870.bin` in `USRDIR`).
-2. Copy `rtwifi.sprx` to `/dev_hdd0/plugins/` and append it as a line of its own to `/dev_hdd0/boot_plugins.txt`.
-3. Create `/dev_hdd0/tmp/rtwifi_enabled.txt` containing `1`.
-4. Network settings → Wireless → choose your network and enter the WPA2 key.
+1. Copy the release ZIP's contents to the HDD root: the plugin folder `/dev_hdd0/plugins/rtwifi/` (`rtwifi.sprx`, `rtdrv.bin`, `rtmod.bin`, `rtlmod.bin`, `rt2870.bin`) and `/dev_hdd0/tmp/rtwifi_enabled.txt` (`1`).
+2. Append `/dev_hdd0/plugins/rtwifi/rtwifi.sprx` as a line of its own to `/dev_hdd0/boot_plugins.txt`.
+3. Optional: install `PS3_USB_WiFi_Driver_App_v<version>.pkg` (on/off switch; it holds no driver files).
+4. Reboot. Network settings → Wireless → choose your network and enter the WPA2 key.
 
 **Usage**
 - After every boot the plugin loads the driver after about 15 s ("USB Wi-Fi driver active"). The XMB then connects on its own.
-- On/off: start the app "USB Wi-Fi Driver" (EURUSNIF0) from the XMB: 2 beeps = off, 1 beep = on, followed by an XMB notification.
+- On/off: start the app "USB Wi-Fi Driver" (EURUSNIF0) from the XMB: 2 beeps = off, 1 beep = on, followed by an XMB notification. Without the app: write `0`/`1` into `/dev_hdd0/tmp/rtwifi_enabled.txt` and reboot.
 - If a load during boot did not finish, the driver switches itself off on the next boot.
 
-**Uninstall:** remove the `rtwifi.sprx` line from `boot_plugins.txt` (or set `rtwifi_enabled.txt` to `0`), set the network settings back to wired, reboot.
+**Uninstall:** remove the `rtwifi.sprx` line from `boot_plugins.txt` and delete `/dev_hdd0/plugins/rtwifi/` (or set `rtwifi_enabled.txt` to `0`), set the network settings back to wired, reboot.
 
 ## Variant 2 – Raspberry Pi as a permanent bridge (no CFW needed)
 

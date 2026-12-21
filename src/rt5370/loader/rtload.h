@@ -17,6 +17,9 @@
 #include "../mod/mod.h"
 #include "syms.h"
 
+/* Everything the driver needs lives in the plugin's own folder, as PS3 plugins do:
+ * rtwifi.sprx, rtdrv.bin (driver payload), one module per chip (*.bin) and firmware. */
+#define RT_DIR     "/dev_hdd0/plugins/rtwifi"
 #define RT_STATE   "/dev_hdd0/tmp/rtprobe.state"        /* "residence uptime" of the driver */
 #define RT_ENABLED "/dev_hdd0/tmp/rtwifi_enabled.txt"   /* "0" = off; missing = on (boot setting) */
 #define RT_SYMFILE "/dev_hdd0/tmp/rtwifi_syms.bin"      /* kernel symbols found for this firmware */

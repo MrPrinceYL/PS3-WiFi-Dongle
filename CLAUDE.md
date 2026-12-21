@@ -32,7 +32,7 @@ Goal: a Ralink RT5370 USB dongle (VID:PID `148F:5370`) replaces a PS3's broken i
 | Shutdown protection: hook on syscall 379 (`sys_sm_shutdown`) stops the driver before power-off/reboot | ✅ tested (power-off with driver loaded) |
 
 ### Autostart and on/off (state on the console)
-- `/dev_hdd0/boot_plugins.txt` (Cobra) has `/dev_hdd0/plugins/rtwifi.sprx` as its last line. Original backed up in `build/boot_plugins.orig.txt`.
+- `/dev_hdd0/boot_plugins.txt` (Cobra) has `/dev_hdd0/plugins/rtwifi/rtwifi.sprx` as its last line (since v2.1.0; the plugin folder holds driver, modules, firmware). Original backed up in `build/boot_plugins.orig.txt`.
 - Plugin source `src/rt5370/plugin/`, build with `wsl … bash /mnt/e/PS3-Wifi/tools/build_plugin.sh`. Test new plugins first via webMAN `/loadprx.ps3?slot=6&prx=…`, then add them to `boot_plugins.txt`.
 - `/dev_hdd0/tmp/rtwifi_enabled.txt`: `1` on, `0` off. The app EURUSNIF0 toggles it ("USB Wi-Fi driver: ON/OFF"; the binaries on the console still show the older German texts until rebuilt).
 - Fail-safe: before loading, the plugin creates `/dev_hdd0/tmp/rtwifi_boot.txt`. If the file still exists on the next boot, it switches the driver off (`enabled=0`) instead of loading again. Log: `/dev_hdd0/tmp/rtwifi_plugin.txt`.
@@ -110,7 +110,7 @@ PC (tools/*.py) ── webMAN /peek.lv2 /poke.lv2 ──► mailbox ──► dr
 # build everything (sniffer payload, driver, module, app, PKG → build/PS3_USB_WiFi_Driver.pkg)
 MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu -u root -- bash /mnt/e/PS3-Wifi/tools/build_sniffer.sh
 # module only
-wsl.exe -d Ubuntu -u root -- bash -lc "export PS3DEV=/usr/local/ps3dev; cd /mnt/e/PS3-Wifi/src/rt5370/mod && make && cp rtmod.bin ../../eurus_sniffer/app/pkgfiles/USRDIR/"
+wsl.exe -d Ubuntu -u root -- bash -lc "export PS3DEV=/usr/local/ps3dev; cd /mnt/e/PS3-Wifi/src/rt5370/mod && make && cp rtmod.bin rtlmod.bin ../../../build/rtwifi/"
 # upload rtdrv.bin + rtmod.bin via FTP and start the app N times via webMAN (each start: load ↔ unload)
 bash tools/ps3deploy.sh 2          # PKG=1 bash tools/ps3deploy.sh 2  → full PKG (if the EBOOT changed)
 ```
@@ -243,6 +243,8 @@ Results of the static analysis (read only, details in `docs/05` and `docs/06`):
 - ✅ App on/off: "USB Wi-Fi: off" / "... active" notifications from the plugin once the XMB is in front for 4 s.
 - ✅ No XMB error 8013013D after "on": the stopping module stores the joined network in `mbox->link`, the next module rejoins silently instead of sending "link lost".
 - App renamed "USB Wi-Fi Driver", package `PS3_USB_WiFi_Driver.pkg`, APP_VER 02.00. Releases v1.0.0 (`82a9cf4`) and v2.0.0 on GitHub.
+
+**v2.1.0 (2026-12-21):** standard plugin layout. All driver files in `/dev_hdd0/plugins/rtwifi/` (`RT_DIR` in `loader/rtload.h`); the app (default mode `rt`) is only an optional switch and carries no driver files; `tools/make_release.py` packs the ZIP. Console-tested: boot from the folder, app off/on.
 
 **Open points (after the console test):**
 - 11n (HT) rates for both chips (largest gain: speed).

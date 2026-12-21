@@ -1,6 +1,14 @@
 # Changelog
 
-Versions are tagged in git (`v1.0.0`, …) and published as GitHub releases with the app package (`.pkg`) and the VSH plugin (`rtwifi.sprx`).
+Versions are tagged in git (`v1.0.0`, …) and published as GitHub releases. From v2.1.0: a ZIP with the plugin folder and the optional app package (`.pkg`).
+
+## v2.1.0 – 2026-12-21
+
+**Changed**
+- Standard PS3 plugin layout: everything the driver needs is in the plugin's own folder `/dev_hdd0/plugins/rtwifi/` (`rtwifi.sprx`, `rtdrv.bin`, `rtmod.bin`, `rtlmod.bin`, `rt2870.bin`). The release is a ZIP to copy to the HDD root, plus one line in `boot_plugins.txt`.
+- The app **USB Wi-Fi Driver** is optional: only an on/off switch, with no driver files of its own. Deleting it does not affect the driver. Without it, on/off is `0`/`1` in `/dev_hdd0/tmp/rtwifi_enabled.txt` and a reboot.
+
+**Upgrading from v2.0.0:** copy the ZIP, change the line in `boot_plugins.txt` from `/dev_hdd0/plugins/rtwifi.sprx` to `/dev_hdd0/plugins/rtwifi/rtwifi.sprx`, delete the old `/dev_hdd0/plugins/rtwifi.sprx`, reboot.
 
 ## v2.0.0 – 2026-12-21
 

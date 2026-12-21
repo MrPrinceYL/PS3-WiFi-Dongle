@@ -19,8 +19,8 @@ import ftplib, io, os, re, subprocess, sys, time, urllib.request
 
 PS3 = os.environ.get('PS3', '192.168.178.121')
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-USRDIR = '/dev_hdd0/game/EURUSNIF0/USRDIR'
-PLUGIN = '/dev_hdd0/plugins/rtwifi.sprx'
+USRDIR = '/dev_hdd0/plugins/rtwifi'          # the plugin folder: driver, modules, firmware
+PLUGIN = USRDIR + '/rtwifi.sprx'
 LOG = '/dev_hdd0/tmp/rtwifi_plugin.txt'
 SYMS = '/dev_hdd0/tmp/rtwifi_syms.bin'
 GUARD = '/dev_hdd0/tmp/rtwifi_boot.txt'
@@ -152,7 +152,7 @@ def step_pre():
     print(f'        enabled file: {get(ENABLED)!r}  guard left over: {get(GUARD) is not None}')
     for name in ('rtdrv.bin', 'rtmod.bin', 'rtlmod.bin'):
         rem = get(f'{USRDIR}/{name}')
-        loc = os.path.join(ROOT, 'src/eurus_sniffer/app/pkgfiles/USRDIR', name)
+        loc = os.path.join(ROOT, 'build/rtwifi', name)
         same = rem is not None and os.path.exists(loc) and rem == open(loc, 'rb').read()
         print(f'        {name}: on console {len(rem) if rem else "missing"}, same as build: {same}')
     rem = get(PLUGIN)
@@ -180,8 +180,8 @@ def step_deploy():
         open(os.path.join(LOCAL_BACKUP, name), 'wb').write(data)
         ok(f'backup {name} ({len(data)} bytes)')
     for name in ('rtdrv.bin', 'rtmod.bin', 'rtlmod.bin'):
-        put(os.path.join(ROOT, 'src/eurus_sniffer/app/pkgfiles/USRDIR', name), f'{USRDIR}/{name}')
-    put(os.path.join(ROOT, 'src/rt5370/plugin/rtwifi.sprx'), PLUGIN)
+        put(os.path.join(ROOT, 'build/rtwifi', name), f'{USRDIR}/{name}')
+    put(os.path.join(ROOT, 'build/rtwifi/rtwifi.sprx'), PLUGIN)
     remove(SYMS)
     ok('symbol cache removed')
     # always: the app shares the loader (and the driver layout) with the plugin
