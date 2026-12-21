@@ -63,7 +63,7 @@ int rt_driver_unload(struct rt_loader *L);             /* everything out of the 
 int rt_sync(struct rt_loader *L);                      /* RT_SYNC_* or < 0: start failed */
 const char *rt_sync_name(struct rt_loader *L);
 
-u32 rt_wait(struct rt_loader *L, u32 seen);            /* blocks until ctx->gen != seen; RT_GONE */
+u32 rt_wait(struct rt_loader *L, u32 seen);            /* blocks until ctx->gen != seen, at most ~1 s (then returns seen); RT_GONE */
 void rt_notify(struct rt_loader *L);
 void rt_set_enabled(struct rt_loader *L, int on);      /* kernel switch (+ event) */
 void rt_set_daemon(struct rt_loader *L, int on);

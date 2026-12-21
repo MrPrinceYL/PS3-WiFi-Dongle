@@ -26,7 +26,7 @@ Tool: `tools/console_test.py` (one step per call, stops at the first deviation, 
 | # | Who | Action | Expected | If not |
 |---|---|---|---|---|
 | 0 | PC | `python tools/console_test.py pre` | webMAN and FTP answer; shows which files differ from the build | console not reachable: is the old driver on? (XMB notification after boot) |
-| 1 | PC | `python tools/console_test.py deploy` | backups made, files uploaded and read back, PKG install started | PKG install hangs: install `build/EURUS_Sniffer.pkg` by hand in the Package Manager |
+| 1 | PC | `python tools/console_test.py deploy` | backups made, files uploaded and read back, PKG install started | PKG install hangs: install `build/PS3_USB_WiFi_Driver.pkg` by hand in the Package Manager |
 | 2 | Hand | restart the PS3 | – | – |
 | 3 | PC | `python tools/console_test.py boot` | log: `syms: syscall table 0x8000000000363be0`, no `searching the kernel`, `driver load 0x0`, `drv: event syscall` 880–889, `mod: init/start 0x0`; symbol cache written; `conn_ret 0` | see "Failures" |
 | 4 | Hand + PC | `python tools/console_test.py swap` → pull RT5370, plug in RTL8192CU | log: `mod: freed stopped module`, `mod: start 0x0`; XMB "USB Wi-Fi: Realtek RTL8192CU active"; connection | RTL8192CU did not connect: cable + wired, `log`, then swap back |

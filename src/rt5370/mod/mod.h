@@ -71,9 +71,6 @@ struct mod_state {
 	u32 rx_ep;              /* bulk-in endpoint address */
 	u32 hw_kind;            /* HW_KIND_* of the backend in this image */
 	u32 ctrl_ok;            /* control transfers that succeeded (diagnosis) */
-	s32 cpipe;              /* own default-control pipe, -1 = not open */
-	u32 ctrl_reopen;        /* times it was reopened after a failed transfer */
-	u32 ctrl_busy;          /* a timed-out transfer may still point at our callback */
 };
 
 /* network-stack binding (net.c): the station replaces the internal WLAN module */
@@ -110,7 +107,7 @@ struct net_state {
 	u32 cable;              /* 0 unknown, 1 link down, 2 link up */
 	u32 redirect;           /* cable-bound packets currently sent to the dongle */
 	u32 csum_ok, csum_bad;  /* checksum self-test against frames the stack summed itself */   /* requests of commands we only echo */
-	u32 shutdown_seen;      /* sys_sm_shutdown argument seen by the hook (0 = none) */
+	u32 shutdown_unused;    /* was: sys_sm_shutdown argument (the driver owns power-off now) */
 	u32 hw_tx_ok, hw_tx_retry, hw_tx_fail;   /* TX_STA_CNT0/1 summed: air frames acked, retries, given up */
 	u32 rx_self, self_fc, last_deauth;      /* copies of the station counters (see sta.h) */
 };

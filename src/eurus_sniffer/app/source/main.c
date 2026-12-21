@@ -343,7 +343,12 @@ static int mode_rt(const char *dir)
 	L.dir = dir;
 	step("rt: modules", (u64)rt_scan(&L));
 	L.res = rt_driver_find();
-	int boot = rt_uptime_s() < BOOT_WINDOW_S;
+	struct rt_ctx c;
+	if (L.res)
+		rt_peek_ctx(L.res + RT_CTX_OFF, &c);
+	/* an autostart at boot (no plugin) loads the driver and never switches it off; with the
+	 * plugin running every start is the user's and switches */
+	int boot = rt_uptime_s() < BOOT_WINDOW_S && !(L.res && c.daemon);
 	step("rt: boot start", (u64)boot);
 	if (boot) {
 		if (L.res || !rt_enabled_file())
@@ -353,13 +358,12 @@ static int mode_rt(const char *dir)
 		fclose(rep);
 		return 0;
 	}
-	int on;
+	int on, plugin = 0;
 	if (L.res) {
-		struct rt_ctx c;
-		rt_peek_ctx(L.res + RT_CTX_OFF, &c);
 		if (c.daemon) {
 			/* the plugin runs: switch in the kernel, the plugin does the rest */
 			on = !c.enabled;
+			plugin = 1;
 			rt_set_enabled(&L, on);
 			fprintf(rep, "switched %s (plugin active)\n", on ? "on" : "off");
 			report_rt(&L);
@@ -376,7 +380,10 @@ static int mode_rt(const char *dir)
 	}
 	rt_set_enabled_file(on);
 	fclose(rep);
-	popup(on ? "USB Wi-Fi driver: ON" : "USB Wi-Fi driver: OFF");
+	/* with the plugin, it shows the result once the XMB is back in front (a notification
+	 * while this app runs or exits is lost) */
+	if (!plugin)
+		popup(on ? "USB Wi-Fi driver: ON" : "USB Wi-Fi driver: OFF");
 	beep(on ? 1 : 2);
 	return 0;
 }

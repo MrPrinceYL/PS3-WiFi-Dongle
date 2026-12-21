@@ -1,18 +1,19 @@
-# EURUS Sniffer homebrew (PSL1GHT). `make pkg` -> EURUS_Sniffer.pkg
+# USB Wi-Fi Driver app (PSL1GHT). `make pkg` -> PS3_USB_WiFi_Driver.pkg
 ifeq ($(strip $(PSL1GHT)),)
 $(error "Please set PSL1GHT in your environment. export PSL1GHT=<path>")
 endif
 include $(PSL1GHT)/ppu_rules
 
-TARGET    := EURUS_Sniffer
+TARGET    := PS3_USB_WiFi_Driver
 BUILD     := build
 SOURCES   := source ../../rt5370/loader
 INCLUDES  := include
-TITLE     := EURUS Sniffer
+TITLE     := USB Wi-Fi Driver
 APPID     := EURUSNIF0
 CONTENTID := UP0001-$(APPID)_00-0000000000000000
 SFOXML    := $(CURDIR)/sfo.xml
 PKGFILES  := $(CURDIR)/pkgfiles
+ICON0     := $(CURDIR)/ICON0.PNG   # tools/make_icon.py
 
 CFLAGS    = -O2 -Wall -mcpu=cell $(MACHDEP) $(INCLUDE)
 LDFLAGS   = $(MACHDEP) -Wl,-Map,$(notdir $@).map

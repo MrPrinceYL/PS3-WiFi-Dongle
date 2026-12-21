@@ -930,43 +930,6 @@ static void net_thread(u64 arg)
 	K1(OPD_THREAD_EXIT, 0);
 }
 
-/* ---- shutdown / reboot: take the driver out of the kernel before LV2 goes down ----
- * sys_sm_shutdown (syscall 379) is what VSH (power button, XMB) and webMAN call. Our entry
- * stops the worker (hooks restored, AP left) and then runs the original. */
-#define SC_SHUTDOWN_SLOT (KSYM(SC_TABLE) + 379 * 8)
-#define SC_SHUTDOWN_OPD  KSYM(SHUTDOWN)
-typedef long (*sc3_fn)(u64, u64, u64);
-static u64 sc_saved;
-
-static void sc_unhook(void)
-{
-	volatile u64 *slot = (volatile u64 *)SC_SHUTDOWN_SLOT;
-	if (sc_saved && *slot != sc_saved) {
-		*slot = sc_saved;
-		sync_all();
-	}
-	sc_saved = 0;
-}
-
-static long hk_shutdown(u64 a, u64 b, u64 c)
-{
-	sc3_fn orig = (sc3_fn)SC_SHUTDOWN_OPD;
-	sc_unhook();
-	net_stop();
-	ns.shutdown_seen = (u32)a;
-	return orig(a, b, c);
-}
-
-static void sc_hook(void)
-{
-	volatile u64 *slot = (volatile u64 *)SC_SHUTDOWN_SLOT;
-	if (*slot != SC_SHUTDOWN_OPD)
-		return;   /* someone else owns it: leave it alone */
-	sc_saved = SC_SHUTDOWN_OPD;
-	*slot = (u64)hk_shutdown;   /* function pointer = OPD (ELFv1) */
-	sync_all();
-}
-
 int net_start(struct rt_ctx *c)
 {
 	if (ns.run == 1)
@@ -1002,15 +965,13 @@ int net_start(struct rt_ctx *c)
 		txr = 0;
 		bss = 0;
 		cap = 0;
-	} else
-		sc_hook();
+	}
 	return r;
 }
 
 /* 0 once the worker has left (hooks removed), -16 if it is still busy */
 int net_stop(void)
 {
-	sc_unhook();
 	if (ns.run != 1)
 		return 0;
 	ns.quit = 1;

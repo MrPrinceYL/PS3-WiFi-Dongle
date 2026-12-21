@@ -53,43 +53,11 @@ static int wait_xfer(struct mod_xfer *x, unsigned int ms)
 	return x->done ? 0 : -1;
 }
 
-/* Closes our control pipe. usbd cancels a transfer still queued on it; its callback has
- * to run before the module may go (ctrl_busy). */
-static void ctrl_close(void)
-{
-	if (st.cpipe >= 0)
-		K1(OPD_USBD_CLOSE_PIPE, st.cpipe);
-	st.cpipe = -1;
-	if (st.ctrl_busy && !wait_xfer(&st.ctrl, 1000))
-		st.ctrl_busy = 0;
-}
-
-static int ctrl_once(void)
-{
-	struct mod_xfer *x = &st.ctrl;
-	if (st.ctrl_busy)
-		return -16;
-	if (st.cpipe < 0 && (st.cpipe = (s32)K3(OPD_USBD_OPEN_PIPE, st.ctx->dev_id, 0, 0)) < 0)
-		return st.cpipe;
-	x->done = 0;
-	__asm__ volatile("sync" ::: "memory");
-	int r = (int)K5(OPD_USBD_CONTROL, st.cpipe, st.setup, st.ctrl_buf, xfer_done, x);
-	if (r)
-		return r;
-	st.ctrl_busy = 1;
-	if (wait_xfer(x, 2000))
-		return -110;
-	st.ctrl_busy = 0;
-	return x->result;
-}
-
-/* One failed control transfer leaves usbd's default pipe of the device failing every
- * later one at once (seen with the RTL8192CU during power-up writes). A fresh pipe
- * recovers it, so a failure closes the pipe and the transfer is tried again. */
 int os_ctrl(unsigned int type, unsigned int req, unsigned int value, unsigned int index,
             void *buf, unsigned int len)
 {
 	struct rt_ctx *c = st.ctx;
+	struct mod_xfer *x = &st.ctrl;
 	if (!c->attached || c->pipe < 0)
 		return -19;
 	if (len > sizeof st.ctrl_buf)
@@ -98,19 +66,26 @@ int os_ctrl(unsigned int type, unsigned int req, unsigned int value, unsigned in
 	st.setup[2] = (u8)(value >> 8); st.setup[3] = (u8)value;
 	st.setup[4] = (u8)(index >> 8); st.setup[5] = (u8)index;
 	st.setup[6] = (u8)(len >> 8); st.setup[7] = (u8)len;
-	int r = 0;
-	for (int t = 0; t < 4; t++) {
-		if (!(type & 0x80))
-			memcpy(st.ctrl_buf, buf, len);
-		if (!(r = ctrl_once()))
-			break;
-		os_log(3, "ctrl failed, reopening", (u32)r, type << 24 | req << 16 | (value & 0xFFFF));
-		ctrl_close();
-		st.ctrl_reopen++;
-		os_udelay(1000);
-	}
-	if (r)
+	if (!(type & 0x80))
+		memcpy(st.ctrl_buf, buf, len);
+	x->done = 0;
+	__asm__ volatile("sync" ::: "memory");
+	/* on the driver's default pipe: a second pipe of our own kept usbd from finishing
+	 * power-off (console hung with the LED blinking) */
+	int r = (int)K5(OPD_USBD_CONTROL, c->pipe, st.setup, st.ctrl_buf, xfer_done, x);
+	u32 what = type << 24 | req << 16 | (value & 0xFFFF);
+	if (r) {
+		os_log(3, "ctrl submit", (u32)r, what);
 		return r;
+	}
+	if (wait_xfer(x, 2000)) {
+		os_log(3, "ctrl timeout", len, what);
+		return -110;
+	}
+	if (x->result) {
+		os_log(3, "ctrl result", (u32)x->result, what);
+		return x->result;
+	}
 	if (type & 0x80)
 		memcpy(buf, st.ctrl_buf, len);
 	st.ctrl_ok++;
@@ -427,7 +402,6 @@ long mod_init(struct rt_ctx *c)
 		return -22;   /* driver without a symbol table */
 	st.ctx = c;
 	st.rx_pipe = -1;
-	st.cpipe = -1;
 	st.tx_pipe = -1;
 	for (int i = 0; i < 16; i++)
 		st.txp[i] = -1;
@@ -452,9 +426,7 @@ long mod_exit(struct rt_ctx *c)
 	}
 	if (st.rx_pending)
 		return -16; /* a bulk read still points at our callback */
-	ctrl_close();
-	if (st.ctrl_busy)
-		return -16; /* a control transfer still points at our callback */
+
 	if (tx_flush(1000)) {
 		/* closing the pipes cancels what is queued; every callback must have run */
 		for (int i = 0; i < 16; i++)

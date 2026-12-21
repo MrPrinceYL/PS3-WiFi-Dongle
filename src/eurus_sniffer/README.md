@@ -8,12 +8,12 @@ Records every Wi-Fi command the XMB/netctl sends to the internal module through 
 ```
 make -C payload            # payload.bin + check: no TOC access, code < 0x1000
 cp payload/payload.bin app/pkgfiles/USRDIR/
-make -C app pkg            # EURUS_Sniffer.pkg
+make -C app pkg            # PS3_USB_WiFi_Driver.pkg
 ```
 `../../tools/build_sniffer.sh` does everything in WSL.
 
 ## Usage (sniffer mode)
-1. Install `EURUS_Sniffer.pkg` via *Package Manager → Install Package Files*.
+1. Install `PS3_USB_WiFi_Driver.pkg` via *Package Manager → Install Package Files*.
 2. Start the app → **1 beep** = capture running (returns to the XMB).
 3. *Settings → Network Settings → Internet Connection → Custom → Wireless → Scan*, choose your network, enter the WPA key, run the connection test. Failures are expected, that is the broken module.
 4. Start the app again → **2 beeps** = log saved, hook removed.

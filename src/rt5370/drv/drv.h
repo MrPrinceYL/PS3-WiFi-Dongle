@@ -48,6 +48,8 @@ typedef long long s64;
 #define RT_SC_LAST  889
 #define SYNC_PRIORITY 2
 #define SYNC_NOT_PROCESS_SHARED 0x200
+#define LV2_ETIMEDOUT   0x8001000Bu   /* semaphore wait: time limit reached */
+#define RT_WAIT_TICK_US 1000000   /* RT_SC_WAIT returns at least this often */
 #define RT_SEM_MAX 0x10000   /* surplus posts (nobody blocked yet) only cause one extra check each */
 #define RT_SC_WAIT   1   /* (seen) -> ctx->gen; sleeps while gen == seen (and the driver lives) */
 #define RT_SC_NOTIFY 2   /* gen++: wakes the waiter (after changing ctx->enabled, at plugin stop) */
@@ -126,6 +128,10 @@ struct rt_ctx {             /* at payload + RT_CTX_OFF */
 	u64 d_sys[2];       /* OPD of the syscall entry */
 	u64 mod_stale;      /* block of a module the kernel stopped: the loader frees it */
 	u64 sem[7];         /* kernel semaphore (sema_t) RT_SC_WAIT sleeps on; posted by event() */
+	u64 off_saved;      /* syscall 379 (sys_sm_shutdown) before we took it, 0 = not ours */
+	u64 d_off[2];       /* OPD of our entry for it */
+	u32 off_seen;       /* power-off/reboot ran through it */
+	u32 off_pad;
 };
 _Static_assert(sizeof(struct rt_ctx) <= RT_CTX_SIZE, "rt_ctx too big");
 _Static_assert(__builtin_offsetof(struct rt_ctx, mod_slot) % 8 == 0, "mod_slot/mod_attach poked as one u64");

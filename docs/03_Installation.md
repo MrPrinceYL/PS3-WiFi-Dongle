@@ -5,14 +5,14 @@
 Runs in RAM only. A reboot without the plugin entry restores the original state.
 
 **Installation**
-1. Install the package `EURUS_Sniffer.pkg` (app EURUSNIF0 with `rtdrv.bin`, `rtmod.bin`, `rt2870.bin` in `USRDIR`).
+1. Install the package `PS3_USB_WiFi_Driver.pkg` (app EURUSNIF0 with `rtdrv.bin`, `rtmod.bin`, `rt2870.bin` in `USRDIR`).
 2. Copy `rtwifi.sprx` to `/dev_hdd0/plugins/` and append it as a line of its own to `/dev_hdd0/boot_plugins.txt`.
 3. Create `/dev_hdd0/tmp/rtwifi_enabled.txt` containing `1`.
 4. Network settings → Wireless → choose your network and enter the WPA2 key.
 
 **Usage**
 - After every boot the plugin loads the driver after about 15 s ("USB Wi-Fi driver active"). The XMB then connects on its own.
-- On/off: start the app EURUSNIF0 from the XMB ("USB Wi-Fi driver: ON/OFF").
+- On/off: start the app "USB Wi-Fi Driver" (EURUSNIF0) from the XMB: 2 beeps = off, 1 beep = on, followed by an XMB notification.
 - If a load during boot did not finish, the driver switches itself off on the next boot.
 
 **Uninstall:** remove the `rtwifi.sprx` line from `boot_plugins.txt` (or set `rtwifi_enabled.txt` to `0`), set the network settings back to wired, reboot.

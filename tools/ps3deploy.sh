@@ -1,12 +1,12 @@
 #!/bin/bash
-# Installs build/EURUS_Sniffer.pkg on the PS3 via FTP + webMAN and starts the app N times (default 0).
+# Installs build/PS3_USB_WiFi_Driver.pkg on the PS3 via FTP + webMAN and starts the app N times (default 0).
 # Each start toggles the USB WLAN driver (load / unload); see src/eurus_sniffer/app/source/main.c.
 PS3=${PS3:-192.168.178.121}
 N=${1:-0}
 set -e
 if [ "$PKG" = 1 ]; then  # full install (needed when EBOOT changed); webMAN may stall on it
-  curl -s -m 60 -T E:/PS3-Wifi/build/EURUS_Sniffer.pkg ftp://$PS3/dev_hdd0/packages/EURUS_Sniffer.pkg
-  curl -s -m 60 -o /dev/null "http://$PS3/install.ps3/dev_hdd0/packages/EURUS_Sniffer.pkg"
+  curl -s -m 60 -T E:/PS3-Wifi/build/PS3_USB_WiFi_Driver.pkg ftp://$PS3/dev_hdd0/packages/PS3_USB_WiFi_Driver.pkg
+  curl -s -m 60 -o /dev/null "http://$PS3/install.ps3/dev_hdd0/packages/PS3_USB_WiFi_Driver.pkg"
   sleep 20
 else                    # payload files only
   U=E:/PS3-Wifi/src/eurus_sniffer/app/pkgfiles/USRDIR

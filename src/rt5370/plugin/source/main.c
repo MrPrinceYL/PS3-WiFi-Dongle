@@ -48,8 +48,11 @@ static void save_log(void)
 
 static int pause_ms(vsh_plugin_thread *t, u32 ms)
 {
-	for (; ms > 0 && !vshPluginShouldStop(t); ms -= 100)
-		sysUsleep(100 * 1000);
+	while (ms > 0 && !vshPluginShouldStop(t)) {
+		u32 step = ms < 100 ? ms : 100;
+		sysUsleep(step * 1000);
+		ms -= step;
+	}
 	return !vshPluginShouldStop(t);
 }
 
@@ -85,6 +88,21 @@ static int start_driver(void)
 	return r;
 }
 
+/* A notification while a game or app is in front, starting or exiting is lost: the app
+ * switching the driver exits right after, and the XMB takes a few seconds to come back.
+ * Wait (bounded) until the XMB has been in front for 4 s. */
+static void notify(vsh_plugin_thread *t, const char *msg)
+{
+	int stable = 0;
+	for (int ms = 0; ms < 30000 && stable < 4000; ms += 250) {
+		stable = vshmain_get_running_mode() == VSH_RUNNING_XMB ? stable + 250 : 0;
+		if (!pause_ms(t, 250))
+			return;
+	}
+	rt_log(msg, (u64)vshmain_get_running_mode());
+	vshNotify(msg);
+}
+
 static void run(vsh_plugin_thread *t)
 {
 	if (!pause_ms(t, 15000))   /* let the XMB and webMAN finish starting */
@@ -99,6 +117,7 @@ static void run(vsh_plugin_thread *t)
 	rt_set_daemon(&L, 1);
 	save_log();
 	u32 seen = 0;
+	int was_enabled = -1;
 	while (!vshPluginShouldStop(t)) {
 		struct rt_ctx c;
 		rt_peek_ctx(L.res + RT_CTX_OFF, &c);
@@ -115,18 +134,21 @@ static void run(vsh_plugin_thread *t)
 		else if (r < 0)
 			snprintf(msg, sizeof msg, "USB Wi-Fi: dongle %04x:%04x could not be started (%d)",
 			         c.dev_vidpid >> 16, c.dev_vidpid & 0xFFFF, r);
+		else if (was_enabled >= 0 && (int)c.enabled != was_enabled)
+			snprintf(msg, sizeof msg, c.enabled ? "USB Wi-Fi: on, no dongle plugged in" : "USB Wi-Fi: off");
+		was_enabled = (int)c.enabled;
 		if (msg[0])
-			vshNotify(msg);
+			notify(t, msg);
 		if (r != RT_SYNC_NONE)
 			save_log();
-		if (rt_wait(&L, seen) == RT_GONE) {
-			rt_log("driver removed", 0);   /* the app took it out */
-			break;
-		}
+		u32 g;
+		while ((g = rt_wait(&L, seen)) == seen && !vshPluginShouldStop(t))
+			;   /* no event yet: the wait returns once a second so a stop is seen */
+		if (g == RT_GONE)
+			return;   /* driver taken down (power-off, the app, or our process ends): touch nothing */
 	}
 	if (L.res && rt_peek(L.res + RT_CTX_OFF) == RT_MAGIC)
 		rt_set_daemon(&L, 0);
-	save_log();
 }
 
 int plugin_start(size_t args, void *argp)

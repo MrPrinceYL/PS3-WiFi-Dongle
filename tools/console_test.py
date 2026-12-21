@@ -185,8 +185,8 @@ def step_deploy():
     remove(SYMS)
     ok('symbol cache removed')
     # always: the app shares the loader (and the driver layout) with the plugin
-    put(os.path.join(ROOT, 'build/EURUS_Sniffer.pkg'), '/dev_hdd0/packages/EURUS_Sniffer.pkg')
-    http('/install.ps3/dev_hdd0/packages/EURUS_Sniffer.pkg', timeout=60)
+    put(os.path.join(ROOT, 'build/PS3_USB_WiFi_Driver.pkg'), '/dev_hdd0/packages/PS3_USB_WiFi_Driver.pkg')
+    http('/install.ps3/dev_hdd0/packages/PS3_USB_WiFi_Driver.pkg', timeout=60)
     print('        PKG install started (if it hangs: install it in the Package Manager)')
     print('\n  next: restart the console BY HAND (the old plugin and driver still run), then: boot')
 

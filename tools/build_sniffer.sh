@@ -15,5 +15,5 @@ cp /mnt/e/PS3-Wifi/src/rt5370/mod/rtmod.bin /mnt/e/PS3-Wifi/src/rt5370/mod/rtlmo
 rm -f $S/app/pkgfiles/USRDIR/rtprobe.bin
 make -C $S/app pkg
 mkdir -p /mnt/e/PS3-Wifi/build
-cp $S/app/EURUS_Sniffer*.pkg /mnt/e/PS3-Wifi/build/
+rm -f /mnt/e/PS3-Wifi/build/EURUS_Sniffer*.pkg; cp $S/app/PS3_USB_WiFi_Driver.pkg /mnt/e/PS3-Wifi/build/
 ls -l /mnt/e/PS3-Wifi/build/

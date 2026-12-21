@@ -107,7 +107,7 @@ PC (tools/*.py) ── webMAN /peek.lv2 /poke.lv2 ──► mailbox ──► dr
 
 ## Build and deploy
 ```bash
-# build everything (sniffer payload, driver, module, app, PKG → build/EURUS_Sniffer.pkg)
+# build everything (sniffer payload, driver, module, app, PKG → build/PS3_USB_WiFi_Driver.pkg)
 MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu -u root -- bash /mnt/e/PS3-Wifi/tools/build_sniffer.sh
 # module only
 wsl.exe -d Ubuntu -u root -- bash -lc "export PS3DEV=/usr/local/ps3dev; cd /mnt/e/PS3-Wifi/src/rt5370/mod && make && cp rtmod.bin ../../eurus_sniffer/app/pkgfiles/USRDIR/"

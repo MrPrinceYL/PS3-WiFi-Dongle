@@ -134,7 +134,6 @@ static s32 ctrl(struct rt_ctx *c, u32 type, u32 req, u32 value, u32 index, u32 l
 long rt_attach(u64 dev_id, u8 *base)
 {
 	struct rt_ctx *c = ctx_of(base);
-	struct mbox *m = (struct mbox *)c->mbox;
 
 	c->attach_calls++;
 	c->dev_id = (u32)dev_id;
@@ -142,10 +141,6 @@ long rt_attach(u64 dev_id, u8 *base)
 	if (c->pipe < 0)
 		return 0;
 	c->attached = 1;
-	/* MAC_CSR0 (ASIC version) of a Ralink dongle as a liveness check; reuse the mailbox
-	 * buffer only if the thread is idle (attach normally runs before any command) */
-	if ((c->dev_vidpid >> 16) == 0x148F && m && m->req == m->done && ctrl(c, 0xC0, 0x07, 0, 0x1000, 4, m->data) == 0)
-		c->asic = (u32)(m->data[3] << 24 | m->data[2] << 16 | m->data[1] << 8 | m->data[0]);
 	event(c);
 	return 0;
 }
@@ -176,12 +171,67 @@ long rt_syscall(u64 op, u64 a, u64 b, u8 *base)
 	if (op != RT_SC_WAIT)
 		return -22;
 	__atomic_fetch_add(&c->waiters, 1, __ATOMIC_SEQ_CST);
-	/* blocks on the kernel semaphore until event() posts; no timeout, no polling */
-	while (__atomic_load_n(&c->gen, __ATOMIC_SEQ_CST) == (u32)a && c->sc_num && !c->quit)
-		if (CALL3(SYM(c, SEM_WAIT), c->sem, 0, 0))
-			CALL1(SYM(c, SLEEP_US), 10000);   /* the wait refused (process ending): do not spin */
+	/* blocks on the kernel semaphore until event() posts, but returns after RT_WAIT_TICK_US
+	 * at the latest: a thread that never leaves the kernel keeps its process (the XMB at
+	 * power-off) from ending. The caller then checks whether it should stop and waits again. */
+	s32 r = 0;
+	if (__atomic_load_n(&c->gen, __ATOMIC_SEQ_CST) == (u32)a && c->sc_num && !c->quit)
+		r = (s32)CALL3(SYM(c, SEM_WAIT), c->sem, RT_WAIT_TICK_US, 0);
 	__atomic_fetch_sub(&c->waiters, 1, __ATOMIC_SEQ_CST);
+	/* any refusal but the timeout means the calling thread is being ended (its process
+	 * exits, e.g. at power-off: the kernel then refuses every wait). The caller must stop. */
+	if (r && r != (s32)LV2_ETIMEDOUT)
+		return -1;
 	return c->gen;
+}
+
+#define SC_SHUTDOWN 379
+
+/* Power-off and reboot (XMB, power button, webMAN) go through sys_sm_shutdown. Before
+ * it runs, everything the driver added beyond the LDD is taken down, in this order:
+ * the module (its threads, hooks and USB transfers), the event syscall (the plugin's
+ * thread sleeping in it returns and ends), the mailbox thread. Each wait is bounded. */
+static void unhook_shutdown(struct rt_ctx *c)
+{
+	volatile u64 *t = (volatile u64 *)SYM(c, SC_TABLE);
+
+	if (c->off_saved && t[SC_SHUTDOWN] == (u64)c->d_off)
+		t[SC_SHUTDOWN] = c->off_saved;
+	c->off_saved = 0;
+	sync();
+}
+
+static void unhook_syscall(struct rt_ctx *t);
+
+long rt_shutdown(u64 a, u64 b, u64 x, u8 *base)
+{
+	struct rt_ctx *c = ctx_of(base);
+	u32 i;
+
+	unhook_shutdown(c);
+	c->off_seen = 1;
+	c->enabled = 0;               /* the mailbox thread stops the module (check_module) */
+	sync();
+	for (i = 0; i < 700 && c->mod_base && c->thread_state == 1; i++)
+		CALL1(SYM(c, SLEEP_US), 10000);   /* up to 7 s: mod_exit retries for ~5 s */
+	unhook_syscall(c);            /* waiters return RT_GONE */
+	c->quit = 1;
+	sync();
+	for (i = 0; i < 100 && c->thread_state == 1; i++)
+		CALL1(SYM(c, SLEEP_US), 10000);
+	return CALL3(SYM(c, SHUTDOWN), a, b, x);
+}
+
+static void hook_shutdown(struct rt_ctx *c)
+{
+	volatile u64 *t = (volatile u64 *)SYM(c, SC_TABLE);
+
+	if (t[SC_SHUTDOWN] != SYM(c, SHUTDOWN))
+		return;   /* someone else owns it: leave it alone */
+	c->off_saved = SYM(c, SHUTDOWN);
+	sync();
+	t[SC_SHUTDOWN] = (u64)c->d_off;
+	sync();
 }
 
 static void hook_syscall(struct rt_ctx *c)
@@ -357,6 +407,7 @@ long payload_entry(u8 *base, u64 *stubs)
 		return -1;   /* no symbol table: the loader did not resolve this firmware */
 	if (c->op == RT_OP_UNREGISTER) {
 		struct rt_ctx *t = (struct rt_ctx *)c->target;
+		unhook_shutdown(t);
 		unhook_syscall(t);
 		t->unreg_ret = (s32)CALL1(SYM(c, USBD_UNREGISTER_LDD), t->ldd);
 		c->result = t->unreg_ret;
@@ -377,6 +428,7 @@ long payload_entry(u8 *base, u64 *stubs)
 	set_desc(c->d_cb, (u64)base + stubs[3], SYM(c, TOC));
 	set_desc(c->d_thread, (u64)base + stubs[4], SYM(c, TOC));
 	set_desc(c->d_sys, (u64)base + stubs[5], SYM(c, TOC));
+	set_desc(c->d_off, (u64)base + stubs[6], SYM(c, TOC));
 	c->name[0] = 0x7274353337306476ULL; /* "rt5370dv" */
 	c->name[1] = 0;
 	c->tname[0] = 0x7274353337306D62ULL; /* "rt5370mb" */
@@ -398,6 +450,7 @@ long payload_entry(u8 *base, u64 *stubs)
 	if (!c->reg_ret) {
 		CALL5(SYM(c, SEM_INIT), c->sem, SYNC_PRIORITY, 0, RT_SEM_MAX, SYNC_NOT_PROCESS_SHARED);
 		hook_syscall(c);   /* only now can anybody wait on the semaphore */
+		hook_shutdown(c);
 	}
 	return 0;
 }
