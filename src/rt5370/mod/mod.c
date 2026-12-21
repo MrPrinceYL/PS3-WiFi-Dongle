@@ -414,9 +414,22 @@ long mod_init(struct rt_ctx *c)
 /* Before the module is freed: nothing may still call into it. */
 long mod_exit(struct rt_ctx *c)
 {
-	(void)c;
 	if (net_stop())
 		return -16; /* worker still busy: keep the module */
+	if (!c->attached || c->attach_calls != c->mod_attach) {
+		/* Our dongle is gone. usbd has already aborted its endpoints, dropped every
+		 * outstanding transfer without a callback and freed its pipes before it called
+		 * the driver's detach (LV2 4.84 0x257248 -> 0x256008, 0x252f5c); seen on the
+		 * console too: no callback ever came, the pipe numbers went to the next dongle.
+		 * So nothing can call back into this block, and our old pipe numbers may already
+		 * belong to another device: forget them, do not close them. */
+		st.rx_pending = 0;
+		st.rx_pipe = -1;
+		for (u32 i = 0; i < MOD_NTX; i++)
+			st.txq_busy[i] = 0;
+		for (int i = 0; i < 16; i++)
+			st.txp[i] = -1;
+	}
 	if (st.rx_pending && st.rx_pipe >= 0) {
 		/* closing the pipe cancels the read; its callback must have run before we go */
 		K1(OPD_USBD_CLOSE_PIPE, st.rx_pipe);

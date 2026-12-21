@@ -82,13 +82,19 @@ struct mbox {               /* separate kernel block of MB_SIZE */
 	u8 fw[MB_MAXLEN];   /* at MB_FW, filled by the app */
 	/* The network the stack was joined to when a module stopped (switched off, dongle
 	 * swapped). The next module joins it again by itself: the stack never saw the link go,
-	 * so it must not be told "link lost" (the XMB would show a connection error). */
+	 * so it must not be told "link lost" (the XMB would show a connection error). If no
+	 * module takes it over (switched off, dongle pulled and not replaced), the loader hands
+	 * it back: rt_handback() clears it and tells the stack, which then uses the internal
+	 * Wi-Fi module again. */
 	struct mb_link {
 		u32 magic;      /* MB_LINK_MAGIC while valid */
 		u8 ssid_len, channel, pad[2];
 		u8 ssid[32];
 		char pass[68];
 	} link;
+	/* Event the loader hands to the stack when no module takes the link over: the stack
+	 * then joins again through the internal Wi-Fi module (rt_handback). */
+	u8 ev[0x40] __attribute__((aligned(8)));
 };
 #define MB_LINK_MAGIC 0x4C494E4Bu   /* "LINK" */
 

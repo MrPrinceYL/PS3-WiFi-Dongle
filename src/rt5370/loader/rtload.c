@@ -320,6 +320,7 @@ int rt_driver_unload(struct rt_loader *L)
 		rt_log("drv: module does not stop, driver left in memory", c.stop_ret);
 		return -16;
 	}
+	rt_handback(L);   /* the driver goes: the stack joins again through the internal module */
 	u64 qo = F(quit);
 	u64 qv = rt_peek(ctx + (qo & ~7ULL));
 	rt_poke(ctx + (qo & ~7ULL), (qo & 4) ? (qv | 1) : (qv | (1ULL << 32)));
@@ -475,6 +476,48 @@ int rt_sync(struct rt_loader *L)
 const char *rt_sync_name(struct rt_loader *L)
 {
 	return last_slot >= 1 && last_slot <= (u32)L->nmod ? L->mod[last_slot - 1].name : "?";
+}
+
+/* ---- handing the link back to the internal Wi-Fi module ---- */
+static void put32le(u8 *p, u32 v) { p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24; }   /* events are little endian (docs/06) */
+
+int rt_handback(struct rt_loader *L)
+{
+	if (!L->res)
+		return 0;
+	u64 ctx = CTX(L);
+	struct rt_ctx c;
+	rt_peek_ctx(ctx, &c);
+	if (c.magic != RT_MAGIC || c.thread_state != 1 || !c.mbox || c.mod_base || c.mod_cmd)
+		return 0;
+	u64 mb = c.mbox, lk = mb + __builtin_offsetof(struct mbox, link);
+	if ((u32)(rt_peek(lk) >> 32) != MB_LINK_MAGIC)
+		return 0;
+	rt_poke(lk, 0);   /* the next module joins as on a first start */
+	/* symbols from the driver's own table: the app may not have resolved any */
+	u64 sym = L->res + RT_SYMS_OFF;
+	u64 wl_event = rt_peek(sym + 8 * SYM_WL_EVENT), wlobj = rt_peek(rt_peek(sym + 8 * SYM_PTR_WLOBJ));
+	if (!wl_event || !wlobj)
+		return -2;
+	/* the event as the internal module sends it (mod/net.c event()): DEAUTH, then
+	 * BEACON_LOST; the stack copies it, so one buffer serves both */
+	static const u32 code[2] = {0x04, 0x08};
+	u64 ev = mb + __builtin_offsetof(struct mbox, ev);
+	int err = 0;
+	for (int i = 0; i < 2 && !err; i++) {
+		u8 e[0x40] __attribute__((aligned(8)));
+		memset(e, 0, sizeof e);
+		put32le(e, 0x80);          /* tag: Wi-Fi */
+		put32le(e + 4, code[i]);
+		put32le(e + 8, 0x7F000000u + i);
+		put32le(e + 0xC, 4);       /* 4 data bytes, zero */
+		e[0x10] = 0x3c; e[0x11] = 0x3c; e[0x12] = 0x02; e[0x13] = 0xc0;
+		for (int o = 0; o < 0x40; o += 8)
+			rt_poke(ev + o, *(u64 *)(e + o));
+		mb_call(mb, wl_event, wlobj, ev, &err);
+	}
+	rt_log("net: link handed back to the internal module", (u64)(s64)err);
+	return err ? -3 : 1;
 }
 
 /* ---- events ---- */

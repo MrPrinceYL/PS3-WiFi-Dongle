@@ -116,33 +116,53 @@ static void run(vsh_plugin_thread *t)
 	rt_set_daemon(&L, 1);
 	save_log();
 	u32 seen = 0;
-	int was_enabled = -1;
+	int was_enabled = -1, was_running = 0;
+	u64 handback_at = 0;   /* µs: hand the link back to the internal module, 0 = nothing pending */
 	while (!vshPluginShouldStop(t)) {
 		struct rt_ctx c;
 		rt_peek_ctx(L.res + RT_CTX_OFF, &c);
 		seen = c.gen;   /* read first: an event during rt_sync wakes the wait right away */
 		int r = rt_sync(&L);
+		rt_peek_ctx(L.res + RT_CTX_OFF, &c);
+		/* a module counts as gone once the kernel stopped it, also when its block could
+		 * not be freed (a pulled dongle can leave USB transfers that never complete) */
+		int running = c.mod_base != 0, gone = was_running && !running;
 		char msg[80];
 		msg[0] = 0;
 		if (r == RT_SYNC_STARTED)
 			snprintf(msg, sizeof msg, "USB Wi-Fi: %s active", rt_sync_name(&L));
-		else if (r == RT_SYNC_STOPPED && !c.attached)
-			snprintf(msg, sizeof msg, "USB Wi-Fi: dongle removed");
-		else if (r == RT_SYNC_STOPPED && !c.enabled)
-			snprintf(msg, sizeof msg, "USB Wi-Fi: off");
 		else if (r < 0)
 			snprintf(msg, sizeof msg, "USB Wi-Fi: dongle %04x:%04x could not be started (%d)",
 			         c.dev_vidpid >> 16, c.dev_vidpid & 0xFFFF, r);
 		else if (was_enabled >= 0 && (int)c.enabled != was_enabled)
 			snprintf(msg, sizeof msg, c.enabled ? "USB Wi-Fi: on, no dongle plugged in" : "USB Wi-Fi: off");
+		else if (gone && !c.attached)
+			snprintf(msg, sizeof msg, "USB Wi-Fi: dongle removed");
 		was_enabled = (int)c.enabled;
+		/* a stopped module leaves its link for the next one: switched off, the internal
+		 * module gets it back at once; a pulled dongle has RT_HANDBACK_MS to be replaced */
+		if (running)
+			handback_at = 0;
+		else if (gone)
+			handback_at = sysGetSystemTime() + (c.enabled ? RT_HANDBACK_MS * 1000ULL : 0);
+		was_running = running;
+		if (handback_at && sysGetSystemTime() >= handback_at) {
+			handback_at = 0;
+			if (rt_handback(&L))
+				r = RT_SYNC_STOPPED;   /* log it */
+		}
+		if (gone) {
+			rt_log("mod: stopped, last exit result", (u64)(s64)c.stop_ret);   /* != 0: block left in memory */
+			r = r ? r : RT_SYNC_STOPPED;   /* log it */
+		}
 		if (msg[0])
 			notify(t, msg);
 		if (r != RT_SYNC_NONE)
 			save_log();
 		u32 g;
-		while ((g = rt_wait(&L, seen)) == seen && !vshPluginShouldStop(t))
-			;   /* no event yet: the wait returns once a second so a stop is seen */
+		while ((g = rt_wait(&L, seen)) == seen && !vshPluginShouldStop(t) &&
+		       !(handback_at && sysGetSystemTime() >= handback_at))
+			;   /* no event yet: the wait returns once a second so a stop or the handback is seen */
 		if (g == RT_GONE)
 			return;   /* driver taken down (power-off, the app, or our process ends): touch nothing */
 	}
