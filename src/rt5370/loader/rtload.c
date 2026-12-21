@@ -478,11 +478,18 @@ const char *rt_sync_name(struct rt_loader *L)
 }
 
 /* ---- events ---- */
+/* a u32 field of the context: syscall 6 reads aligned u64s, big endian */
+static u32 peek32(u64 a)
+{
+	u64 v = rt_peek(a & ~7ULL);
+	return (a & 4) ? (u32)v : (u32)(v >> 32);
+}
+
 u32 rt_wait(struct rt_loader *L, u32 seen)
 {
 	if (!L->res)
 		return RT_GONE;
-	u32 n = (u32)rt_peek(CTX(L) + F(sc_num));
+	u32 n = peek32(CTX(L) + F(sc_num));
 	if (!n || rt_peek(CTX(L)) != RT_MAGIC)
 		return RT_GONE;
 	s64 r = sc_driver(n, RT_SC_WAIT, seen);
@@ -491,7 +498,7 @@ u32 rt_wait(struct rt_loader *L, u32 seen)
 
 void rt_notify(struct rt_loader *L)
 {
-	u32 n = L->res ? (u32)rt_peek(CTX(L) + F(sc_num)) : 0;
+	u32 n = L->res ? peek32(CTX(L) + F(sc_num)) : 0;
 	if (n)
 		sc_driver(n, RT_SC_NOTIFY, 0);
 }

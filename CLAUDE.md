@@ -237,5 +237,6 @@ Results of the static analysis (read only, details in `docs/05` and `docs/06`):
 - WPA3/SAE, TKIP, PMF are not supported.
 - No prebuilt release / end-user guide.
 - Other firmwares unverified (no console).
+- **USB ports (user requirement, 2026-12-21, not the current priority):** the dongle must work on every port, also through extension cables and hubs. On 2026-12-21 the RT5370 in port 2 (Mayflash adapter `33DF:000C` in port 1) was never offered to our LDD (2 probes, both not the dongle); in port 1 it works.
 
 Next goal: console test (`docs/08`), then 11n rates, then more dongles.
