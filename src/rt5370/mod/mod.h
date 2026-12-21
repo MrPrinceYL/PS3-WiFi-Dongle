@@ -70,6 +70,10 @@ struct mod_state {
 	s32 txp[16];            /* bulk-out pipe per endpoint number, -1 = not open */
 	u32 rx_ep;              /* bulk-in endpoint address */
 	u32 hw_kind;            /* HW_KIND_* of the backend in this image */
+	u32 ctrl_ok;            /* control transfers that succeeded (diagnosis) */
+	s32 cpipe;              /* own default-control pipe, -1 = not open */
+	u32 ctrl_reopen;        /* times it was reopened after a failed transfer */
+	u32 ctrl_busy;          /* a timed-out transfer may still point at our callback */
 };
 
 /* network-stack binding (net.c): the station replaces the internal WLAN module */

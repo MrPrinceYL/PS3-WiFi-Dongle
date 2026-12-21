@@ -79,9 +79,11 @@ static int reg_write(u16 addr, u32 v, unsigned int len)
 {
 	u8 b[4] = {(u8)v, (u8)(v >> 8), (u8)(v >> 16), (u8)(v >> 24)};
 	int r = os_ctrl(REALTEK_USB_WRITE, REALTEK_USB_CMD_REQ, addr, REALTEK_USB_CMD_IDX, b, len);
-	if (r)
+	if (r) {
 		os_log(3, "rtl reg write failed", addr, v);
-	return r;
+		return r < 0 ? r : -EIO;
+	}
+	return (int)len;   /* like usb_control_msg in Linux: bytes written (init_mac checks ret == 1) */
 }
 
 u8 rtl8xxxu_read8(struct rtl8xxxu_priv *p, u16 addr) { (void)p; return (u8)reg_read(addr, 1); }
@@ -242,6 +244,7 @@ void hw_set_filter(unsigned int fif)
  * key index of the frame (pairwise 0, group 1..3), as Linux ends up with for a station. */
 void hw_set_key(int pairwise, unsigned int keyidx, const unsigned char *bssid, const unsigned char *key)
 {
+	os_log(1, "set key (pairwise<<8|idx) at ms", (unsigned int)pairwise << 8 | keyidx, (unsigned int)(os_time_us() / 1000));
 	u16 cr = rtl8xxxu_read16(priv, REG_CR);
 	rtl8xxxu_write16(priv, REG_CR, cr | CR_SECURITY_ENABLE);
 	rtl8xxxu_write8(priv, REG_SECURITY_CFG, SEC_CFG_TX_SEC_ENABLE | SEC_CFG_TXBC_USE_DEFKEY |
