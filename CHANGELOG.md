@@ -19,7 +19,7 @@ Tested on the console listed in the README (CECH-2004B, 4.84 Rebug CEX, Cobra 8.
 - Dongle swap while the console runs: pull one dongle, plug in another, the matching module starts (tested RT5370 ↔ RTL8192CU).
 - Event-driven plugin: it sleeps in the driver's event syscall on a kernel semaphore instead of polling.
 - Firmware-independent kernel addresses: 39 kernel symbols are found at load time (cache, 4.84 table, or masked pattern search) and cached in `/dev_hdd0/tmp/rtwifi_syms.bin`. Only 4.84 CEX is tested.
-- The app is now called **USB Wi-Fi Driver** (new icon, package `PS3_USB_WiFi_Driver.pkg`). It is the on/off switch: 2 beeps = off, 1 beep = on; the plugin shows the result as an XMB notification ("USB Wi-Fi: off" / "USB Wi-Fi: Ralink RT5370 active").
+- The app is now called **USB Wi-Fi Driver** (new icon, package `PS3_USB_WiFi_Driver.pkg`). It is the on/off switch: 2 beeps = off, 1 beep = on; the plugin shows the result as an XMB notification ("USB Wi-Fi: off" / "USB Wi-Fi: <dongle> active").
 
 **Fixed**
 - The app did nothing in the first 150 s after boot.

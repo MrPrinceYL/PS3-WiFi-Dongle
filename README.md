@@ -86,7 +86,7 @@ The driver is a normal VSH plugin with its own folder. From the [latest release]
    /dev_hdd0/tmp/rtwifi_enabled.txt       "1" = on
    ```
 2. Add the line `/dev_hdd0/plugins/rtwifi/rtwifi.sprx` to `/dev_hdd0/boot_plugins.txt`.
-3. Reboot, wait for "USB Wi-Fi: Ralink RT5370 active", then set up your Wi-Fi in the XMB (Network Settings → Wireless).
+3. Reboot, wait for the notification "USB Wi-Fi: <your dongle> active" (e.g. "USB Wi-Fi: Ralink RT5370 active"), then set up your Wi-Fi in the XMB (Network Settings → Wireless).
 
 **On/off:** either with the optional app **USB Wi-Fi Driver** (2 beeps = off, 1 beep = on, followed by an XMB notification), or by hand: write `0` or `1` into `/dev_hdd0/tmp/rtwifi_enabled.txt` and reboot. Deleting the app does not affect the driver.
 **Another dongle:** pull the old one, wait about two seconds, plug in the new one. An XMB notification names the dongle once it is ready.
