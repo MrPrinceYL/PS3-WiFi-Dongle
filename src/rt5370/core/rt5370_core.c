@@ -187,7 +187,14 @@ int rt5370_enable_radio(struct rt2x00_dev *d)
 	rt2x00_set_field32(&reg, USB_DMA_CFG_RX_BULK_EN, 1);
 	rt2x00_set_field32(&reg, USB_DMA_CFG_TX_BULK_EN, 1);
 	rt2800_register_write(d, USB_DMA_CFG, reg);
-	return rt2800_enable_radio(d);
+	int r = rt2800_enable_radio(d);
+	if (r)
+		return r;
+	/* rt2x00lib configures the antennas from the EEPROM once the radio is up (BBP1 TX, BBP3 RX).
+	 * Without it BBP1 kept TX_ANTENNA 2 (two TX paths) on this one-path chip (read 2026-12-23). */
+	struct antenna_setup ant = d->default_ant;
+	rt2800_config_ant(d, &ant);
+	return 0;
 }
 
 int rt5370_set_channel(struct rt2x00_dev *d, int channel)
