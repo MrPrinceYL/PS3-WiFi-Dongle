@@ -12,6 +12,8 @@
 #include "ids.h"
 
 const unsigned int hw_kind = HW_KIND_RTL8192C;
+const unsigned int hw_has_ht = 0;   /* rate selection is the firmware's; HT join not ported */
+void hw_ht(unsigned int flags) { (void)flags; }
 HW_META("Realtek RTL8192CU", "", HW_IDS_RTL8192CU);   /* firmware built in (fw.S) */
 int rtl8xxxu_debug;
 

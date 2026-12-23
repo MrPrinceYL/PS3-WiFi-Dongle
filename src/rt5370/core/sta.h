@@ -20,6 +20,9 @@ struct sta {
 	u32 rx_undec;         /* protected data for us the hardware did not decrypt */
 	u32 rx_mcast_ok;      /* group frames handed on */
 	u32 deauth;           /* last deauth/disassoc from the AP: subtype << 16 | reason */
+	/* appended: tools read the fields above by offset */
+	u8 qos;               /* joined with WMM + HT (hw_has_ht and the AP agreed): QoS data on TID 0 */
+	u16 seq;              /* next sequence number of our QoS data (TID 0) */
 };
 /* since load, not reset by a join: frames sent from our own MAC by another radio (the PS3's
  * internal WLAN module has the same address), last such frame control, last deauth */

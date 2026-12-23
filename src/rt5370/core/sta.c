@@ -19,6 +19,21 @@
 unsigned int sta_rx_self, sta_self_fc, sta_last_deauth;
 static const u8 rates_ie[] = {1, 8, 0x82, 0x84, 0x8b, 0x96, 0x0c, 0x12, 0x18, 0x24, 50, 4, 0x30, 0x48, 0x60, 0x6c};
 static const u8 llc_snap[6] = {0xaa, 0xaa, 0x03, 0, 0, 0};
+/* HT capabilities as rt2800 announces them for one stream at 20 MHz: SM power save off, short GI
+ * 20, RX STBC 1; A-MPDU up to 32 KB, spacing 4 (2 us); MCS 0-7, TX MCS set defined */
+static const u8 ht_cap_ie[28] = {45, 26, 0x2c, 0x01, 0x12, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+static const u8 wmm_ie[9] = {0xdd, 7, 0x00, 0x50, 0xf2, 2, 0, 1, 0};   /* WMM information, no U-APSD */
+static const u8 wmm_oui[4] = {0x00, 0x50, 0xf2, 2};
+
+/* vendor IE with the WMM OUI and type (information or parameter element), or 0 */
+static const u8 *find_wmm(const u8 *p, unsigned int len)
+{
+	for (unsigned int i = 0; i + 2 <= len && i + 2 + p[i + 1] <= len; i += 2 + p[i + 1])
+		if (p[i] == 0xdd && p[i + 1] >= 7 && p[i + 2] == wmm_oui[0] && p[i + 3] == wmm_oui[1] &&
+		    p[i + 4] == wmm_oui[2] && p[i + 5] == wmm_oui[3])
+			return p + i;
+	return 0;
+}
 static const u8 bcast[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
 /* one frame: the largest is a data frame from a netdev packet (0x620 bytes) - 14 + 32 */
 static u8 txb[1600];
@@ -214,6 +229,8 @@ int sta_connect(struct sta *s, const u8 *ssid, unsigned int ssid_len,
 	static const u8 ccmp[4] = {0, 0x0f, 0xac, 4};
 	if (!rsn || rsn[1] < 18 || !eq(rsn + 4, ccmp, 4))
 		return STA_ERR_CIPHER;
+	/* 802.11n only with QoS: join with HT + WMM when the AP has both */
+	int want_ht = hw_has_ht && find_ie(f.fr + 36, f.len - 36, 45) && find_wmm(f.fr + 36, f.len - 36);
 	static const u8 my_rsn[22] = {48, 20, 1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0, 0x0f, 0xac, 4, 1, 0, 0, 0x0f, 0xac, 2, 0, 0};
 	memcpy(s->rsn_ie, my_rsn, 22);
 	hw_set_bssid(s->bssid);
@@ -238,6 +255,10 @@ int sta_connect(struct sta *s, const u8 *ssid, unsigned int ssid_len,
 		p[n++] = 0; p[n++] = (u8)ssid_len; memcpy(p + n, ssid, ssid_len); n += ssid_len;
 		memcpy(p + n, rates_ie, sizeof rates_ie); n += sizeof rates_ie;
 		memcpy(p + n, s->rsn_ie, 22); n += 22;
+		if (want_ht) {
+			memcpy(p + n, ht_cap_ie, sizeof ht_cap_ie); n += sizeof ht_cap_ie;
+			memcpy(p + n, wmm_ie, sizeof wmm_ie); n += sizeof wmm_ie;
+		}
 		hw_tx(p, n, HW_TX_ACK, 0);
 		if (!wait_mgmt(s, FC_ASSOC_RESP, s->bssid, 500, &f) && f.len >= 30) {
 			r = (int)(s->status = (u16)get16le(f.fr + 26));
@@ -246,6 +267,12 @@ int sta_connect(struct sta *s, const u8 *ssid, unsigned int ssid_len,
 	}
 	if (r)
 		return STA_ERR_ASSOC;
+	{   /* HT link if the AP answered with HT capabilities and WMM parameters */
+		const u8 *ht = find_ie(f.fr + 30, f.len - 30, 45);
+		s->qos = want_ht && ht && ht[1] >= 2 && find_wmm(f.fr + 30, f.len - 30);
+		s->seq = 0;
+		hw_ht(s->qos ? HW_HT_ON | ((ht[2] & 0x20) ? HW_HT_SGI : 0) : 0);
+	}
 	hw_assoc(s->bssid, s->aid);
 
 	/* 4-way handshake */
@@ -294,17 +321,25 @@ int sta_send_eth(struct sta *s, const u8 *eth, unsigned int len)
 {
 	if (!s->connected)
 		return -107;
-	if (len < 14 || len - 14 + 32 > sizeof txb)
+	if (len < 14 || len - 14 + 34 > sizeof txb)
 		return -22;
 	u8 *p = txb;
 	unsigned int h = mgmt_hdr(p, 0x4108, s->bssid, s->me, eth);   /* data, ToDS, protected; addr3 = DA */
 	memcpy(p + 10, eth + 6, 6);                                      /* SA */
+	unsigned int fl = HW_TX_ACK | HW_TX_FAST | HW_TX_CCMP;
+	if (s->qos) {   /* QoS data, TID 0, normal ack; sequence numbers ours, as mac80211 numbers QoS data */
+		p[0] = 0x88;
+		put16le(p + 22, (s->seq++ & 0xFFFu) << 4);
+		put16le(p + 24, 0);
+		h = 26;
+		fl |= HW_TX_SEQ;
+	}
 	memcpy(p + h, llc_snap, 6);
 	memcpy(p + h + 6, eth + 12, 2);
 	memcpy(p + h + 8, eth + 14, len - 14);
 	u64 pn = s->pn++;
 	s->tx_eth++;
-	return hw_tx(p, h + 8 + len - 14, HW_TX_ACK | HW_TX_FAST | HW_TX_CCMP, pn);   /* always unicast to the AP */
+	return hw_tx(p, h + 8 + len - 14, fl, pn);   /* always unicast to the AP */
 }
 
 /* group key handshake message 1 -> install GTK, answer message 2 */

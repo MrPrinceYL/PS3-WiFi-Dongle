@@ -9,6 +9,9 @@
 #include "ids_rt5370.h"
 
 const unsigned int hw_kind = HW_KIND_RT2800;
+const unsigned int hw_has_ht = 1;
+static unsigned int ht_flags;   /* hw_ht */
+void hw_ht(unsigned int flags) { ht_flags = flags; }
 HW_META("Ralink RT5370", "rt2870.bin@4096", HW_IDS_RT5370);   /* RT3070+ part of rt2870.bin */
 static struct rt2x00_dev dev;
 static const u8 bcast[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
@@ -86,7 +89,10 @@ int hw_tx(const unsigned char *frame, unsigned int len, unsigned int flags, unsi
 {
 	if (len < 10 || len > 2304)
 		return -22;
-	unsigned int pkt = (16 + len + 3) & ~3U;     /* TXWI + frame + pad */
+	/* QoS data: 26-byte header, the chip wants the payload 4-aligned (rt2800 REQUIRE_L2PAD): 2 bytes
+	 * of padding after the header; the TXWI byte count stays without them */
+	unsigned int hl = (frame[0] & 0x8C) == 0x88 && len >= 26 ? 26 : 0, l2pad = hl & 3 ? 4 - (hl & 3) : 0;
+	unsigned int pkt = (16 + len + l2pad + 3) & ~3U;     /* TXWI + frame + pad */
 	unsigned int total = 4 + pkt + 4;
 	if (!(total % 512))
 		total += 4;   /* high speed bulk: a full last packet would leave the device waiting */
@@ -104,17 +110,22 @@ int hw_tx(const unsigned char *frame, unsigned int len, unsigned int flags, unsi
 	}
 	u32 txinfo = pkt | 1u << 24 /* WIV */ | 2u << 25 /* QSEL EDCA */;
 	u32 w0 = 3u << 8 /* TX_OP backoff */;
-	if (flags & HW_TX_FAST)
+	if ((flags & HW_TX_FAST) && (ht_flags & HW_HT_ON))
+		/* as rt2x00queue for HT data: TX_OP HTTXOP (0), PHYMODE HT mixed, MCS 7 (65 / 72.2 Mbit/s
+		 * with short GI), 20 MHz; the chip falls back per retry (HT_FBK_CFG0/1, then legacy) */
+		w0 = 2u << 30 | 7u << 16 | ((ht_flags & HW_HT_SGI) ? 1u << 24 : 0);
+	else if (flags & HW_TX_FAST)
 		w0 |= 1u << 30 | 7u << 16;   /* PHYMODE OFDM, MCS 7 = 54 Mbit/s, fallback per retry (LG_FBK_CFG) */
 	else if (flags & HW_TX_OFDM)
 		w0 |= 1u << 30;              /* OFDM, MCS 0 = 6 Mbit/s */
-	u32 w1 = ((flags & HW_TX_ACK) ? 1u : 0) | 1u << 1 /* NSEQ: hw sequence */ |
+	u32 w1 = ((flags & HW_TX_ACK) ? 1u : 0) | ((flags & HW_TX_SEQ) ? 0 : 1u << 1) /* NSEQ: hw sequence */ |
 	         (wcid ? wcid : 0xFFu) << 8 | (u32)len << 16 | 1u << 28 /* PACKETID */;
 	u32 words[5] = {txinfo, w0, w1, iv, eiv};
 	for (int w = 0; w < 5; w++)
 		for (int k = 0; k < 4; k++)
 			b[4 * w + k] = (u8)(words[w] >> (8 * k)); /* little endian */
-	memcpy(b + 20, frame, len);
+	memcpy(b + 20, frame, hl);
+	memcpy(b + 20 + hl + l2pad, frame + hl, len - hl);   /* the padding stays 0 (memset) */
 	return os_tx_submit(0x01, total);
 }
 

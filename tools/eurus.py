@@ -82,7 +82,7 @@ def status():
         st = d.cmd(0x10F, rlen=0x70)[2]
         v = struct.unpack_from('>9I', st, 64)
         print(f'station since last join: rx_frames {v[0]} rx_eth {v[1]} tx_eth {v[2]} rekeys {v[3]} '
-              f'ucast_for_us {v[6]} not_decrypted {v[7]} mcast_delivered {v[8]}')
+              f'ucast_for_us {v[6]} not_decrypted {v[7]} mcast_delivered {v[8]}  link {"802.11n (HT + WMM)" if st[100] == 1 else "legacy (11g)"}')
     except Exception as e:
         print('MOD_STA failed', e)
     print(f'mac from: {"internal module" if msrc == 1 else "dongle EEPROM" if msrc == 2 else "learned from stack" if msrc == 3 else "netdev (stack address)" if msrc == 4 else "?"}  stack frames with other source MAC: {foreign}')

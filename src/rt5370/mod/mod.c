@@ -381,6 +381,7 @@ long mod_cmd(struct rt_ctx *c, struct mbox *m)
 			           mod_sta.rx_ucast, mod_sta.rx_undec, mod_sta.rx_mcast_ok};
 			memcpy(m->data + 64, v, sizeof v);
 		}
+		m->data[100] = mod_sta.qos;   /* 1: 802.11n link (HT + WMM) */
 		return 0;
 	case MOD_SETKEY:
 		hw_set_key((int)m->a[0], m->a[2], m->data, m->data + 8);

@@ -8,6 +8,8 @@
 #define HW_KIND_RT2800 1   /* Ralink RT5370 */
 #define HW_KIND_RTL8192C 2 /* Realtek RTL8192CU / RTL8188CUS / RTL8188RU */
 extern const unsigned int hw_kind;
+/* nonzero: the backend sends HT (802.11n) rates; then the station joins with HT + WMM */
+extern const unsigned int hw_has_ht;
 
 /* What the loader needs to know about a module, without loading it: its name, the USB IDs
  * it drives and an optional firmware file it wants in the mailbox (fw) before init
@@ -31,6 +33,7 @@ struct hw_rx {
 #define HW_TX_OFDM 2   /* OFDM 6 Mbit/s instead of CCK 1 Mbit/s */
 #define HW_TX_FAST 4   /* data rate chosen by the chip (fastest that works) */
 #define HW_TX_CCMP 8   /* encrypt with the pairwise key, packet number pn; frame without CCMP header */
+#define HW_TX_SEQ  16  /* the frame carries its own sequence number (QoS data); else the chip numbers it */
 /* filter flags: mac80211 FIF_* values */
 #define HW_FIF_ALLMULTI (1u << 1)
 #define HW_FIF_BCN_PRBRESP_PROMISC (1u << 4)
@@ -49,6 +52,11 @@ int hw_set_channel(unsigned int channel);
 void hw_set_filter(unsigned int fif);
 /* pairwise key (keyidx 0) or group key keyidx 1..3 of the AP bssid, 16 bytes CCMP */
 void hw_set_key(int pairwise, unsigned int keyidx, const unsigned char *bssid, const unsigned char *key);
+/* HT state of the link (hw_has_ht backends): HW_HT_ON 0 = legacy rates; HW_HT_SGI the AP takes the
+ * short guard interval at 20 MHz */
+#define HW_HT_ON  1
+#define HW_HT_SGI 2
+void hw_ht(unsigned int flags);
 /* associated with association id aid (0: link gone) */
 void hw_assoc(const unsigned char *bssid, unsigned int aid);
 int hw_tx(const unsigned char *frame, unsigned int len, unsigned int flags, unsigned long long pn);
