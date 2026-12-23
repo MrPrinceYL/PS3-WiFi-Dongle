@@ -238,6 +238,19 @@ Sources: every session transcript (2026-12-19 to 2026-12-23), commit history, CL
 - **PACKETID 0 tried and reverted (2026-12-23):** `TX_STA_FIFO` (0x1718) reads valid all the time (0x0000ff23): every frame asks for a status report (PACKETID 1) and nobody reads the FIFO. Linux sets PACKETID too and reads the FIFO. With PACKETID 0: TX give-up 17.9 %, ping loss 25 % (tuner build: 7.0 % / 11 %). Not adopted.
 - **Measurement lesson (again):** 40-s windows of TX give-up spread 5–23 % with no code change in between; RX CRC fell consistently (231 → 58 → 6.5/s). Judge TX changes only with several runs per build, or with a long transfer.
 
+### Speed attempts after v2.2.3 (2026-12-23, all reverted; same-day v2.2.3 reference: up 1.25 MB/s, down 0.57 MB/s, 16 MB FTP)
+| Change | Up | Down | Result |
+|---|---|---|---|
+| RX wait ends when a TX frame is queued (`os_rx_break`) | 0.91 | 0.34–0.38 | worse |
+| RX bulk aggregation (`USB_DMA_CFG` AGG_EN, several entries per read) | 0.98 | 0.46–0.53 | worse |
+| AARF start rate (TXWI MCS from the 0.5-s counters) | 1.33 | 0.20–0.24 | fell to 6 Mbit/s, much worse |
+- **`timer_usleep(100)` really takes 107 µs** (measured with the timebase, 292 714 calls): the wait loops are not the brake.
+- **TX retries do not depend on the rate:** at 6 Mbit/s still 0.68 retries per frame (54 Mbit/s: 2.2). Missed ACKs come from something else than SNR (collisions with the AP's frames, ACK timing). Rate control on the retry counter therefore always runs down to 6 Mbit/s: do not build it on that signal.
+- The radio varies a lot between runs (retries per frame 1.5–2.7 with the same build): compare builds only against a reference run of the same day.
+- **802.11n stage A (HT + WMM join, QoS data with own sequence numbers, TXWI HT mixed MCS 7, L2PAD after the 26-byte header):** joins as 11n, WPA2 and internet fine; up 0.54, down 0.31–0.34 MB/s, 3.3 retries per frame. Parked (`git stash` "stageA"), not adopted. A-MPDU (stage B) not built.
+- **Antennas were never configured:** our module never called `rt2800_config_ant` (rt2x00lib does at start). BBP1 read live 0x50 = TX_ANTENNA 2 (two TX paths) on the one-path RT5370; with the call it is 0x40 (TX_ANTENNA 0, as Linux). Kept as a Linux-conformity fix, but **no measurable gain**: up 0.67, down 0.52–0.57 MB/s, 2.7 retries per frame.
+- **Conclusion so far:** 2–3 retries per frame at every rate (6–72 Mbit/s), legacy or HT, either BBP1 setting. Without a reference (same dongle under Linux at the same spot) driver vs. radio environment cannot be decided; the next cheap check is the dongle's position (USB extension, away from the console body).
+
 ## 12. The internal Wi-Fi module of this console (measured 2026-12-21)
 
 - Method: a diagnosis build of rtmod (listen-only on the AP's channel, foreign address, transmits nothing) while netctl connected through the internal module; frames to/from the PS3 recorded with time and level. The tool was **not** kept in the repo (user's decision: analysis only).
