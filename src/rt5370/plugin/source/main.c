@@ -1,7 +1,10 @@
 /*
  * rtwifi: VSH plugin (Cobra boot_plugins.txt), the resident half of the USB WLAN driver.
- * 15 s after the XMB starts it loads the driver payload (USB IDs from every module image
- * in DIR) and then sleeps in the driver's event syscall. Each attach, detach or switch by
+ * At XMB start it loads the driver payload (USB IDs from every module image in DIR) and
+ * starts the module at once: a dongle plugged in at boot is claimed before the XMB reports
+ * it as an unknown device, and netctl's first join already goes through the dongle (a later
+ * takeover broke a join in progress: XMB error 8013013D). Then it sleeps in the driver's
+ * event syscall. Each attach, detach or switch by
  * the app wakes it; it then starts the module the attached dongle needs and frees one the
  * kernel stopped (src/rt5370/loader). So dongles can be swapped while the console runs,
  * and a new module is just a new file in DIR.
@@ -89,12 +92,14 @@ static int start_driver(void)
 
 /* A notification while a game or app is in front, starting or exiting is lost: the app
  * switching the driver exits right after, and the XMB takes a few seconds to come back.
- * Wait (bounded) until the XMB has been in front for 4 s. */
+ * At boot the running mode says XMB long before the XMB can show anything, so the XMB's
+ * own plugin must be loaded too (explore_plugin, as webMAN checks it).
+ * Wait (bounded) until both have held for 4 s. */
 static void notify(vsh_plugin_thread *t, const char *msg)
 {
 	int stable = 0;
-	for (int ms = 0; ms < 30000 && stable < 4000; ms += 250) {
-		stable = vshmain_get_running_mode() == VSH_RUNNING_XMB ? stable + 250 : 0;
+	for (int ms = 0; ms < 90000 && stable < 4000; ms += 250) {
+		stable = vshmain_get_running_mode() == VSH_RUNNING_XMB && paf_view_find("explore_plugin") ? stable + 250 : 0;
 		if (!pause_ms(t, 250))
 			return;
 	}
@@ -104,8 +109,6 @@ static void notify(vsh_plugin_thread *t, const char *msg)
 
 static void run(vsh_plugin_thread *t)
 {
-	if (!pause_ms(t, 15000))   /* let the XMB and webMAN finish starting */
-		return;
 	L.dir = RT_DIR;
 	L.guard = RT_GUARD;
 	rt_log("modules", rt_scan(&L));

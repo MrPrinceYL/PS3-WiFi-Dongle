@@ -349,6 +349,8 @@ int sta_recv_eth(struct sta *s, u8 *out, unsigned int maxlen,
 		/* data from the AP (FromDS), not null data, decrypted by the hardware or EAPOL */
 		if ((f.fc & 0x0C) != 0x08 || (f.fc & 0x0300) != 0x0200 || (f.fc & 0x40) || !eq(f.fr + 10, s->bssid, 6))
 			continue;
+		if (f.rssi < 0)   /* link level for the XMB, smoothed over a few frames */
+			s->rssi = (signed char)((3 * s->rssi + f.rssi - 2) / 4);
 		if (!(f.fr[4] & 1) && !eq(f.fr + 4, s->me, 6))
 			continue;   /* unicast for another station */
 		if ((f.fr[4] & 1) && eq(f.fr + 16, s->me, 6))

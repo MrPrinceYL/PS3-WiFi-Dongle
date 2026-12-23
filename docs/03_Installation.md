@@ -11,7 +11,7 @@ Runs in RAM only. A reboot without the plugin entry restores the original state.
 4. Reboot. Network settings → Wireless → choose your network and enter the WPA2 key.
 
 **Usage**
-- After every boot the plugin loads the driver after about 15 s ("USB Wi-Fi driver active"). The XMB then connects on its own.
+- At every boot the plugin loads the driver right away ("USB Wi-Fi: <dongle> active" once the XMB is up). The XMB then connects through the dongle on its own.
 - On/off: start the app "USB Wi-Fi Driver" (EURUSNIF0) from the XMB: 2 beeps = off, 1 beep = on, followed by an XMB notification. Without the app: write `0`/`1` into `/dev_hdd0/tmp/rtwifi_enabled.txt` and reboot.
 - If a load during boot did not finish, the driver switches itself off on the next boot.
 

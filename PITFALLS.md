@@ -84,7 +84,7 @@ Sources: every session transcript (2026-12-19 to 2026-12-23), commit history, CL
 - **`build_plugin.sh` run outside WSL silently did not rebuild the plugin.** Always via `wsl.exe … bash /mnt/e/PS3-Wifi/tools/build_plugin.sh`, and check the sprx timestamp/size.
 - **Stale make:** after edits make sometimes did not rebuild; `rm -f mod.elf rtlmod.elf` before building when in doubt.
 - **ppu-gcc 13.2 ICE** "in rs6000_savres_routine_name" with `-Os` → do not use `-Os`.
-- **Module memory limit (< 0x1FF00) was hit again and again:** async TX, refactor, Realtek port, boot trace, diagnosis build. Things that cost memory: static buffers (txr/bss/cap are allocated at runtime for that reason), `PLOG_N`, `MOD_NLOG`, `sta.c txb`. Current: rtmod 0x1fbb0 (headroom 0x350), rtlmod 0x1e8fc. **Any new feature in rtmod needs memory to be found first.**
+- **Module memory limit (< 0x1FF00) was hit again and again:** async TX, refactor, Realtek port, boot trace, diagnosis build. Things that cost memory: static buffers (txr/bss/cap are allocated at runtime for that reason), `PLOG_N`, `MOD_NLOG`, `sta.c txb`. Current (v2.2.2): rtmod 0x1fdb0 (headroom 0x150), rtlmod 0x1eafc. **Any new feature in rtmod needs memory to be found first.**
 - **Driver code limit:** code must end before ctx at 0x1600 (ids 0x1800, syms 0x1E00, `RT_BIN_SIZE` 0x2000). It overflowed twice (0x1220 > 0x1000, 0x1620 > 0x1600).
 - **Plugin sprx grew to 64 KB** from an initialised struct in `.data` → keep big structs uninitialised (`.bss`).
 - **sprx builds are not reproducible:** a rebuild differs by ~16 KB from the released sprx. Deploy the sprx from the release ZIP when restoring the released state; compare modules and driver by sha1 (they are reproducible: `make` must give byte-identical `rtmod.bin`/`rtlmod.bin` from the tagged source).
@@ -166,10 +166,18 @@ Sources: every session transcript (2026-12-19 to 2026-12-23), commit history, CL
   - After switching the driver off/on: the new module sent "link lost" while the stack believed it was connected. Fixed: the stopping module stores the joined network in `mbox->link`, the next module rejoins silently (`b53e903`).
   - At boot, right after "active": measured with a boot timeline (2026-12-21): netctl reports a failed link at module start without any event from us and rejoins through the dongle ~10 s later. Not shown when booting with the driver off. Deferring our "link lost" kick changed nothing. Most likely the internal module's reaction to our 0x1037 while netctl was still joining through it. **Accepted by the user** (their internal module is broken); do not spend time on it again without new evidence.
   - After a pull + handback on this console: expected, the internal module cannot connect (section 12).
+- **"Unknown USB device" notice at boot (2026-12-23):** the plugin waited 15 s before loading the driver (no measured reason, only "let the XMB start"), so nothing claimed a dongle plugged in at boot. Driver now loaded at plugin start: console-tested, the notice is gone and the link comes up.
+- **Boot-time 8013013D, second attempt (2026-12-23, user asked to fix it):** the error comes from our takeover of a join that netctl had started through the internal module. With the driver at plugin start, the module now starts at once too, so the first join already goes through the dongle. Console-tested: no error, internet works.
+- **Notification lost at boot (2026-12-23):** with the module up at once, "active" was logged (running mode XMB) but never shown: `vshmain_get_running_mode()` says XMB long before the XMB can show anything. `notify()` now also waits for `paf_view_find("explore_plugin")` (as webMAN does), bounded at 90 s.
 - Events to netctl are little-endian (u32 LE: tag @0, code @4, len @0xC); tag 0x80 for Wi-Fi events. First written big-endian by mistake.
-- The XMB sends commands not seen in the capture (0x103D, 0x1161/63/65, 0x01ED …); they are echoed with status OK.
+- The XMB sends commands not seen in the capture. **An echo is only right where nobody reads the reply** – check the consumer first (decrypted `vsh.elf`: RPCS3 `rpcs3.exe --headless --decrypt <file>` on its `dev_flash/vsh/module/vsh.self`; `libnet.sprx` likewise):
+  - `0x103D` (vsh 0x32A770, 11 bytes): the XMB reads payload byte 10 = −dBm and maps it (≤ 50 → 100 %, ≥ 90 → 1 %, else (90 − x)·100/40). The echo gave 0 → "Signalstärke 100 %" always. Now answered from `mod_sta.rssi`, which `sta_recv_eth` updates (smoothed) from every data frame of the AP. Console-tested 2026-12-23: 67 % at −63 dBm.
+  - `0x103F` (webMAN `cpursx.ps3` "MAC Addr", 7 bytes): payload byte 1–6 = MAC. The echo gave 00:00:00:00:00:00. Now answered with the stack MAC. Console-tested 2026-12-23.
+  - `0x01ED` (vsh, before connecting): a setter, the reply is not read – echo is right.
+  - `0x1161/63/65/67/6D` (jupiter in LV2, 0xB5424/0xB655C/0xB65F4): multicast filter (hash mask set/clear/read, address list, flags). The dongle receives all multicast anyway – echo is harmless.
+- The bottom-right overlay "Connected From / HostName / IP Address" comes from Rebug's debug `xmb_plugin.sprx` (the retail one is `xmb_plugin.sprx.cex` next to it). Decrypted 2026-12-23: it opens its own UDP socket (syscall 713) and asks `ioctl SIOCGIFADDR` (0xC0206921, also netmask/broadcast/hw address) for the fixed name **`eth0`** = the cable. The XMB keeps Wi-Fi on **`eth1`** (vsh: `eth1` next to `SceNetApCtl`, 802.1X; `eth2` = debug LAN `Network.eth2`). So on Wi-Fi it shows 0.0.0.0 on every PS3, also with a working internal module – not a driver bug. "Connected From" is the Target Manager host (none connected). Gone with Rebug Toolbox's retail XMB; our driver cannot and should not change it.
 - `net_start` sets `run = 1` before creating the thread (race with `net_stop`).
-- The Rebug overlay "Connected From 0.0.0.0" bottom right is the Target Manager display, not ours. The webMAN "Fehler!" popup at boot came from a stale `last_game.txt` entry of the app.
+- The webMAN "Fehler!" popup at boot came from a stale `last_game.txt` entry of the app.
 
 ---
 
@@ -196,18 +204,29 @@ Sources: every session transcript (2026-12-19 to 2026-12-23), commit history, CL
 - **FTP reads can come back empty or truncated** when several run back to back (sha1 of an empty file = `da39a3ee…`). Never conclude "file differs" from one FTP read: compare **size and sha1**, retry.
 - Delete the stale `/dev_hdd0/tmp/rtprobe.state` after a reboot when tools complain.
 - When the console uses the dongle, all PC tools run over Wi-Fi: a test that stops the dongle cuts the tool's own connection (plan the read-back for after the rejoin).
+  **Broken again on 2026-12-23:** I sent MOD_NET stop (1) and start (2) as two mailbox commands. After the stop the link was gone, the start never arrived, the PS3 had no network and the user had to re-plug the dongle. Anything that stops the link must be **one** command that restarts inside the kernel (as the diagnosis op 8 did).
+- Chip registers can be read and written live through the driver's control pipe (`MB_CTRL`, `rtctl.Drv.rd/wr`) while the module runs. Do not read `TX_STA_CNT0/1` that way (clear-on-read, the module sums them); `RX_STA_CNT0/1/2` (CRC/PHY, false CCA/PLCP, duplicates/RX FIFO overflow) are free to read.
 
 ---
 
 ## 11. Releases, docs, GitHub
 
-- Release assets must be the **byte-identical files that were console-tested** (sha1 check). v2.2.1: ZIP (plugin folder + licences + `rtwifi_enabled.txt`) + optional app PKG.
+- Release assets must be the **byte-identical files that were console-tested** (sha1 check). v2.2.1/v2.2.2: ZIP (plugin folder + licences + `rtwifi_enabled.txt`) + optional app PKG (v2.2.2 ships the v2.2.1 PKG: app unchanged, and a rebuilt PKG is not byte-identical).
 - Release bodies are written once from the CHANGELOG; when the CHANGELOG changes later, the release body must be edited too (v2.0.0 kept an outdated "known issues" line for a while).
 - README status table needs a header row (it once rendered with an empty first row). The CAUTION box names both tested dongles.
 - The GitHub "pinned" card shows the repo description – set it when creating/renaming.
 - The user's profile README (MrPrinceYL/MrPrinceYL) lists the project; update its links on renames.
 
 ---
+
+## 11b. Link stability (2026-12-23): cause still open, Bluetooth ruled out
+
+- Symptom: FTP and other large transfers break off. Measured with the module running: 3–20 % of TX frames given up after all retries (single 40-s windows vary by a factor of 2–5), ping loss 11–50 % at 1400 B, RX CRC errors 30–500/s, false CCA 7–107/s. **RX FIFO overflow 0, duplicates 0: our USB RX path loses nothing.** Not module age (a fresh module shows the same).
+- **Bluetooth was suspected and ruled out:** one A-B-A run with the DualSense off/on looked like a match, but a fix that keeps the PS3's Bluetooth off the Wi-Fi channel (AFH host channel classification, HCI 0x0C3F through the PS3 stack, command accepted) changed nothing (15.1/15.7/3.9 % vs. 3–20 % before). Reverted; the user decided it is not Bluetooth. Lesson: one A-B-A run with windows this noisy proves nothing – collect several runs before building a fix.
+- Reusable facts from that work (LV2 4.84): the Bluetooth stack (0x104000–0x119800) has no thread of its own; every entry takes one lock (`0x10D3C4(timeout)`, 0 = locked, timeout 0 = try; `0x10D38C` unlocks); HCI commands go through `hci_cmd(opcode, fmt, ...)` 0x10D0DC (fmt '1'–'4' int as N bytes LE, '5'–'8' u64 as N bytes LE, 'P' 16-byte PIN).
+- Module memory: the `.got` is aligned to 256 bytes, so the module grows in 256-byte steps once `.opd` crosses a boundary (v2.2.1: rtmod 0x1FBB0).
+- The router's channel changes (auto channel): it was on 11, after the reboot of 2026-12-23 on 1. Never assume the channel.
+- Tried and not adopted: fallback floor at 24 Mbit/s (`LG_FBK_CFG0` 0xedcca988) – no measurable difference.
 
 ## 12. The internal Wi-Fi module of this console (measured 2026-12-21)
 
@@ -219,23 +238,23 @@ Sources: every session transcript (2026-12-19 to 2026-12-23), commit history, CL
 
 ---
 
-## 13. Known-good baseline (v2.2.1, verified on the console 2026-12-23)
+## 13. Known-good baseline (v2.2.2, verified on the console 2026-12-23)
 
-Console `/dev_hdd0/plugins/rtwifi/` (size, sha1 prefix) = release ZIP `build/release/v2.2.1/`:
+Console `/dev_hdd0/plugins/rtwifi/` (size, sha1 prefix) = release ZIP `build/release/v2.2.2/`:
 
 | File | Size | sha1 |
 |---|---|---|
-| rtwifi.sprx | 62160 | 6fb2f6488e6a |
+| rtwifi.sprx | 63016 | f7af6123846c |
 | rtdrv.bin | 8192 | 677d9ece28d9 |
-| rtmod.bin | 124740 | be64996dc787 |
-| rtlmod.bin | 119692 | c7e0807a643c |
+| rtmod.bin | 125252 | dd81940dbff1 |
+| rtlmod.bin | 120204 | 0a2ef4ba137c |
 | rt2870.bin | 8192 | 83f6e2ce95b1 |
 
-- Source: tag `v2.2.1` (`891aa96`); `bfd2bba`/`22bb151` have identical `src/`. `make` in `src/rt5370/mod` reproduces rtmod/rtlmod byte for byte.
-- `boot_plugins.txt`: `/dev_hdd0/plugins/rtwifi/rtwifi.sprx`, then the user's `/dev_hdd0/plugins/ds45pad/ds45pad_vsh.sprx`. `rtwifi_enabled.txt` = `1`. App EURUSNIF0 02.21 installed. Leftover `/dev_hdd0/plugins/rtwifi.sprx` (v2.0.0, unused).
+- Source: tag `v2.2.2`. Rollback: v2.2.1 ZIP (`build/release/v2.2.1/`). `make` in `src/rt5370/mod` reproduces rtmod/rtlmod byte for byte.
+- `boot_plugins.txt`: `/dev_hdd0/plugins/webftp_server.sprx`, `/dev_hdd0/plugins/rtwifi/rtwifi.sprx`, then the user's `/dev_hdd0/plugins/ds45pad/ds45pad_vsh.sprx`. `rtwifi_enabled.txt` = `1`. App EURUSNIF0 02.21 installed. The old v2.0.0 sprx is deleted.
 - Expected plugin log at boot (`/dev_hdd0/tmp/rtwifi_plugin.txt`): symbols from cache/4.84 table, `driver load 0x0`, event syscall 0x370 (880), `mod: alloc …`, `mod: init 0x0`, `mod: start 0x0`, `USB Wi-Fi: Ralink RT5370 active`.
 - Expected `tools/eurus.py status`: `run=1 boot=0 step=6 hooked=1`, `conn_ret 0`, "air TX" give-up a few %.
-- Expected behaviour: "active" ~15–25 s after XMB; on this console also 8013013D once at boot (section 8); ping 4–5 ms without loss; pull → "dongle removed" → handback after 5 s; replug → "active"; XMB power-off clean.
+- Expected behaviour: no "unknown USB device", no 8013013D at boot, "active" once the XMB is up; signal strength in the status list ~60–70 %; ping 4–5 ms without loss; pull → "dongle removed" → handback after 5 s; replug → "active"; XMB power-off clean.
 
 ---
 

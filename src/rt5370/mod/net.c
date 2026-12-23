@@ -65,6 +65,8 @@ typedef long (*kfn1)(u64);
 #define EC_SCAN_START 0x1035
 #define EC_DISASSOC   0x1037
 #define EC_GET_MAC    0x1041
+#define EC_RSSI       0x103D  /* 11 bytes; the XMB reads byte 10 = -dBm (<= 50 is 100 %, >= 90 is 1 %) */
+#define EC_GET_MAC2   0x103F  /* 7 bytes: 0, MAC (webMAN's "MAC Addr" reads it this way) */
 #define EC_LINK       0x1133
 /* event tags/codes as 0xA7B60/0xA7804/0xA7750 dispatch them */
 #define EV_TAG_WL     0x80
@@ -504,6 +506,16 @@ static void do_cmd(void)
 		break;
 	case EC_GET_MAC:
 		reply(b, len, cmd, ns.mac, 6);
+		break;
+	case EC_RSSI:
+		memset(out, 0, 11);
+		out[10] = (u8)(mod_sta.connected && mod_sta.rssi < 0 ? -mod_sta.rssi : 100);
+		reply(b, len, cmd, out, 11);
+		break;
+	case EC_GET_MAC2:
+		out[0] = 0;
+		memcpy(out + 1, ns.mac, 6);
+		reply(b, len, cmd, out, 7);
 		break;
 	case EC_LINK:   /* 14 bytes: 1, state (2 associated, 4 not) */
 		memset(out, 0, 14);

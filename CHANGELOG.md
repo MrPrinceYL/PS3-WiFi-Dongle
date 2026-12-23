@@ -2,6 +2,18 @@
 
 Versions are tagged in git (`v1.0.0`, …) and published as GitHub releases. From v2.1.0: a ZIP with the plugin folder and the optional app package (`.pkg`).
 
+## v2.2.2 – 2026-12-23 (hotfix)
+
+**Fixed**
+- Booting with the dongle plugged in no longer shows "unknown USB device": the driver now loads as soon as the plugin starts (before: 15 s later) and claims the dongle at once.
+- No more connection error (8013013D) at boot: the dongle takes the network from the start, so the XMB's first join already goes through it instead of being cut off by a later takeover.
+- The "USB Wi-Fi: … active" notification at boot is shown again: it waits until the XMB can display it.
+- The XMB connection status showed signal strength 100 % all the time. It now shows the dongle's real, live level.
+- webMAN showed the MAC address as 00:00:00:00:00:00. It now shows the console's MAC.
+
+**Note**
+- The overlay "Connected From / IP Address 0.0.0.0" at the bottom right is Rebug's debug XMB (Target Manager). It always shows the cable interface, so it reads 0.0.0.0 on Wi-Fi on every PS3. Rebug Toolbox's retail XMB removes it.
+
 ## v2.2.1 – 2026-12-21
 
 **New**
