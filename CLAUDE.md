@@ -1,8 +1,10 @@
 # PS3-Wifi – USB Wi-Fi driver (RT5370) for the PS3
 
-Goal: a Ralink RT5370 USB dongle (VID:PID `148F:5370`) replaces a PS3's broken internal Wi-Fi. It must work system-wide: XMB network settings, WPA2, PSN and games. The internal Wi-Fi scans but fails during key exchange (see `docs/02`, `docs/06`).
+Goal: a Ralink RT5370 USB dongle (VID:PID `148F:5370`) replaces a PS3's broken internal Wi-Fi. It must work system-wide: XMB network settings, WPA2, PSN and games. The internal Wi-Fi of the project console has a hardware defect in its transmit path: it scans, but the router never receives its authentication requests (measured 2026-12-21, see `PITFALLS.md` section 12).
 
 ## Working rules
+- **Read `PITFALLS.md` completely before every change or console action.** It lists every setback of this project and the rule it left; its section 13 is the known-good baseline and section 14 the checklist.
+- Do only what the user asked: a question or analysis is answered in chat; commit, push, release, rename or delete only on request. Force pushes only with an explicit yes.
 - Reply to the user in German, briefly.
 - The original OS stays untouched. Everything runs in RAM only and is reversible: a reboot removes everything.
 - Never report something as "working" without a real test on the console.
@@ -32,12 +34,12 @@ Goal: a Ralink RT5370 USB dongle (VID:PID `148F:5370`) replaces a PS3's broken i
 | Shutdown protection: hook on syscall 379 (`sys_sm_shutdown`) stops the driver before power-off/reboot | ✅ tested (power-off with driver loaded) |
 
 ### Autostart and on/off (state on the console)
-- `/dev_hdd0/boot_plugins.txt` (Cobra) has `/dev_hdd0/plugins/rtwifi/rtwifi.sprx` as its last line (since v2.1.0; the plugin folder holds driver, modules, firmware). Original backed up in `build/boot_plugins.orig.txt`.
+- `/dev_hdd0/boot_plugins.txt` (Cobra) has the line `/dev_hdd0/plugins/rtwifi/rtwifi.sprx` (since v2.1.0; the plugin folder holds driver, modules, firmware). Since 2026-12-22 the user's `ds45pad` plugin follows it: edit only our line, never rewrite the file. Original backed up in `build/boot_plugins.orig.txt`. The old `/dev_hdd0/plugins/rtwifi.sprx` (v2.0.0) is still on the HDD, unused.
 - Plugin source `src/rt5370/plugin/`, build with `wsl … bash /mnt/e/PS3-Wifi/tools/build_plugin.sh`. Test new plugins first via webMAN `/loadprx.ps3?slot=6&prx=…`, then add them to `boot_plugins.txt`.
-- `/dev_hdd0/tmp/rtwifi_enabled.txt`: `1` on, `0` off. The app EURUSNIF0 toggles it ("USB Wi-Fi driver: ON/OFF"; the binaries on the console still show the older German texts until rebuilt).
+- `/dev_hdd0/tmp/rtwifi_enabled.txt`: `1` on, `0` off (manual switch: write the file, reboot). The optional app EURUSNIF0 ("USB Wi-Fi Driver", 02.21) flips the kernel switch and the file; the plugin shows "USB Wi-Fi: off" / "… active".
 - Fail-safe: before loading, the plugin creates `/dev_hdd0/tmp/rtwifi_boot.txt`. If the file still exists on the next boot, it switches the driver off (`enabled=0`) instead of loading again. Log: `/dev_hdd0/tmp/rtwifi_plugin.txt`.
 - **Never reboot remotely while a module without a shutdown hook is loaded** (on 2026-12-20 this caused a hang and then the recovery mode, which can only be operated with an original PS3 controller over USB).
-- PS3 network profile: "wireless". Without the driver loaded the PS3 then has **no network at all, not even over cable**. If the driver is unloaded, the console is only reachable again after reloading it (app in the XMB).
+- PS3 network profile: "wireless". Without the driver loaded the PS3 then has **no network at all, not even over cable**. If the driver is off or broken, reaching the console needs cable + network setting "wired" (one physical action).
 - Cable + dongle at the same time share one MAC and confuse the router; still, the cable is the only way to reach the console while modules are reloaded.
 
 ### Findings 2026-12-20 (discarded or reverted)
@@ -93,10 +95,13 @@ PC (tools/*.py) ── webMAN /peek.lv2 /poke.lv2 ──► mailbox ──► dr
   - `rt5370_core.c`: probe, EEPROM (eFuse), enable_radio, channel, MAC/BSSID, `rt5370_set_key`.
   - `sta.c`: 802.11 station with probe/auth/assoc, 4-way handshake, group rekey, Eth↔802.11.
   - `wpa_crypto.c`: SHA1, HMAC, PBKDF2, PRF, AES-128, key wrap. Self-test `wc_selftest()`.
+- **`src/rt5370/loader/`:** shared loader for plugin and app (`rtload.c`: scan modules, driver load/unload, `rt_sync`, `rt_wait`, `rt_handback`, `rt_set_enabled`; `syms.c`: kernel symbol resolution). `RT_DIR`, `RT_HANDBACK_MS` in `rtload.h`.
+- **`src/rt5370/plugin/`:** VSH plugin `rtwifi.sprx` (build with `tools/build_plugin.sh` in WSL). Not reproducible byte for byte: restore releases from the release ZIP.
+- **`src/rtl8192cu/core/`:** Realtek backend (`hw_rtl8192cu.c`, generated `rtl8xxxu_ext.c`, firmware `fw.S`).
 - **`src/rt5370/host/`:** `librt5370host.so` (WSL). Runs the core on the PC against the mailbox and tests the crypto (`test_crypto.py`).
 - **`src/rt5370/probe/`:** first LDD test (historical).
 - **`src/eurus_sniffer/`:** EurusCom capture via a syscall 726 hook (`payload/`) and the loader app (`app/source/main.c`).
-  - Mode is in `/dev_hdd0/tmp/eurus_mode.txt`, currently `rt`.
+  - Mode is in `/dev_hdd0/tmp/eurus_mode.txt`; without the file the app runs in `rt` (driver switch). Other modes are the developer capture tools.
   - State file `/dev_hdd0/tmp/rtprobe.state`.
   - Reports in `/dev_hdd0/tmp/eurus_sniffer.txt` and `.steps`.
 - **Local only (not in the repository, see `.gitignore`):**
@@ -104,7 +109,8 @@ PC (tools/*.py) ── webMAN /peek.lv2 /poke.lv2 ──► mailbox ──► dr
   - `fw/ralink/rt2870.bin` (firmware v36), `fw/realtek/rtl8192cufw*.bin`.
   - `re/`: LV2 dump `lv2_484CEX.bin` (base 0x8000000000000000), `prx/`, `logs/` (private).
   - `ghidra/decomp.sh <hexoff…>`: decompiles to `ghidra/out/c/<off>.c`.
-- **`docs/01–07`:** analyses; especially `05` (LV2 network), `06` (Eurus protocol), `07` (kernel probe).
+- **`docs/01–08`:** analyses; especially `05` (LV2 network), `06` (Eurus protocol), `07` (kernel probe); `08` is the (historical) first console test plan.
+- **`PITFALLS.md`:** all setbacks, rules, baseline and checklist (read first).
 
 ## Build and deploy
 ```bash
@@ -112,16 +118,19 @@ PC (tools/*.py) ── webMAN /peek.lv2 /poke.lv2 ──► mailbox ──► dr
 MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu -u root -- bash /mnt/e/PS3-Wifi/tools/build_sniffer.sh
 # module only
 wsl.exe -d Ubuntu -u root -- bash -lc "export PS3DEV=/usr/local/ps3dev; cd /mnt/e/PS3-Wifi/src/rt5370/mod && make && cp rtmod.bin rtlmod.bin ../../../build/rtwifi/"
-# upload rtdrv.bin + rtmod.bin via FTP and start the app N times via webMAN (each start: load ↔ unload)
-bash tools/ps3deploy.sh 2          # PKG=1 bash tools/ps3deploy.sh 2  → full PKG (if the EBOOT changed)
+# upload the plugin folder files (build/rtwifi → /dev_hdd0/plugins/rtwifi; module changes take effect at the next
+# module start = re-plug or reboot); N > 0 also starts the app N times (with the plugin active: off/on switch)
+bash tools/ps3deploy.sh 0          # PKG=1 bash tools/ps3deploy.sh 0  → app PKG (if the EBOOT changed)
+python tools/make_release.py       # release ZIP + app PKG into build/release/<ver>/
 ```
 - **Never replace only `EBOOT.BIN` via FTP.** That gave a black screen. Always install new EBOOTs as a PKG: FTP to `/dev_hdd0/packages/`, then webMAN `/install.ps3/...`. This route can hang; then ask the user to install the PKG through the Package Manager.
 - Start the app via webMAN `/play.ps3/dev_hdd0/game/EURUSNIF0`, then `/play.ps3`.
-- After a PS3 reboot, delete the stale `/dev_hdd0/tmp/rtprobe.state` via FTP.
+- After a PS3 reboot, delete the stale `/dev_hdd0/tmp/rtprobe.state` via FTP if a tool complains.
+- Check every FTP read-back by size and sha1 (back-to-back reads can come back empty or truncated).
 - In Windows programs (curl, python) use `E:/` paths, not `/e/` paths.
 
 ## Test sequence (PC)
-Console test after the offline work (one step at a time, stops at the first deviation, says when a hand is needed):
+Historical first console test of the multi-dongle work (`docs/08`); the steps still describe the checks, but the paths are from before v2.1.0 (driver files then in the app):
 ```bash
 python tools/console_test.py pre       # state, nothing changed
 python tools/console_test.py deploy    # bins + plugin + app PKG (new driver layout), clears the symbol cache
@@ -220,7 +229,7 @@ Results of the static analysis (read only, details in `docs/05` and `docs/06`):
 - **App:** with the plugin active it only flips `ctx->enabled` (+ file); otherwise loads/unloads the driver itself (no hot-swap then).
 - MOD_RX returns the decoded frame (a5 len, a6 rssi dBm, a7 hl | dec<<16); MOD_TX a1 flags (1 ACK, 2 OFDM, 4 FAST, 8 CCMP), a2/a3 PN; MOD_SETKEY a0 pairwise, a2 keyidx, data bssid+key@8. `rtmod.py`/`mlme.py` updated.
 - First console test: `tools/console_test.py` (see "Test sequence"): RT5370 regression first, then swap to RTL8192CU, then the on/off switch.
-- Module memory (2026-12-20): rtmod 0x1f9a0, rtlmod 0x1e6dc (limit 0x1FF00); sta.c `txb` is 1600 bytes (largest frame: netdev packet 0x620 - 14 + 32), packet log 32 entries.
+- Module memory (v2.2.1): rtmod 0x1fbb0 (headroom 0x350), rtlmod 0x1e8fc (limit 0x1FF00); sta.c `txb` is 1600 bytes (largest frame: netdev packet 0x620 - 14 + 32), packet log 32 entries. New rtmod features need memory found first.
 
 **Firmware-independent addresses (2026-12-20, NOT tested on the console):**
 - `tools/gen_syms.py` (needs `re/lv2_484CEX.bin`) makes masked code patterns → `src/rt5370/drv/syms.h` (enum `SYM_*`) and `src/rt5370/loader/syms_pat.h`. It checks that each pattern is unique and resolves to the 4.84 address.
@@ -250,6 +259,8 @@ Results of the static analysis (read only, details in `docs/05` and `docs/06`):
 **Handback + memory fix (2026-12-21, console-tested):** a pulled dongle left `mod_exit` at -16 forever (1 read, 7 writes never called back) → block leaked, no "dongle removed", no handback. Ghidra: usbd disconnect `0x257248` aborts endpoints, frees all ioreqs without callback (`0x256008`) and the pipes (`0x252f5c`) before the LDD detach. `mod_exit` now forgets transfers and pipe numbers when its dongle is gone. Plugin reacts to "no module running" (not only "freed") and after 5 s (`RT_HANDBACK_MS`) calls `rt_handback()`: clears `mbox->link`, sends DEAUTH+BEACON_LOST via MB_CALL(`SYM_WL_EVENT`) → XMB joins through the internal module (on this console: 8013013D, the internal is broken). App unload hands back too. Verified: exit 0, block freed and reused, handback logged, replug → active.
 - Connection error 8013013D after "active" at boot (2026-12-21, measured with a start-up timeline, then removed): not shown when booting with the driver off. With the module, netctl reports a failed link right at module start (we send no event then) and joins again by itself through the dongle ~10 s later; with the "link lost" kick deferred it is the same, so the kick is not the cause. Most likely the internal module's reaction to our 0x1037 while netctl was still joining through it. Accepted (the user's internal module is broken); on a console with a working internal module the takeover may show the same message once. Changes reverted.
 
+**Internal Wi-Fi diagnosis (2026-12-21, measured; tool not kept, user's decision):** a listen-only diagnosis build of rtmod (foreign address, no TX, on the AP's channel) recorded the internal module's frames while netctl connected through it. It sends correct auth requests to the right BSSID on the right channel (1 Mbit/s, 1/s with 7 retries); the router never ACKs or answers (2 runs). The dongle succeeds from the same spot, same MAC, same rate. → Transmit path of the internal module is defective (hardware). Boot-time 8013013D and the error after a handback are therefore expected on this console. Details: `PITFALLS.md` section 12.
+
 **Open points (after the console test):**
 - 11n (HT) rates for both chips (largest gain: speed).
 - More dongles: MT7601U, RTL8188EU/FU. RTL8192CU A-cut firmware (module space).
@@ -258,7 +269,7 @@ Results of the static analysis (read only, details in `docs/05` and `docs/06`):
 - **USB ports (user requirement):** console-tested 2026-12-21 (v2.2.1): ports 1 and 2, a 4-port hub, Mayflash `33DF:000C` next to the dongle, hot-plug and boot. The earlier "port 2 never offered" case (usbd offered 2 other devices, not the dongle; `rt_probe` unchanged since 20.12) did not come back: below our driver, cause unknown.
 - **Several dongles at once:** only the first one offered is used (`rt_probe` refuses others while one is attached). Pulling it does not switch to the second (usbd offers a device only once): it needs re-plugging. Future goal.
 
-**Current state (2026-12-21):** v2.2.1 released (tag `v2.2.1`, `891aa96`; ZIP + optional app PKG). The console runs exactly the v2.2.1 files. Repository renamed to `MrPrinceYL/PS3-WiFi-Dongle` (remote updated; local folder stays `E:\PS3-Wifi`). Handback delay stays 5 s (user tried 10 s, went back). The user paused the project here.
+**Current state (2026-12-23):** v2.2.1 released (tag `v2.2.1`, `891aa96`; ZIP + optional app PKG). The console runs exactly the v2.2.1 files (sha1 verified 2026-12-23, table in `PITFALLS.md` section 13). Repository renamed to `MrPrinceYL/PS3-WiFi-Dongle` (remote updated; local folder stays `E:\PS3-Wifi`). Handback delay stays 5 s (user tried 10 s, went back). The user paused the project here.
 
 Next goals in the user's order of priority (set 2026-12-21):
 1. Several dongles at once: when the active one is pulled, a second plugged-in dongle takes over by itself (usbd offers a device only once; `rt_probe` refuses others while one is attached).
