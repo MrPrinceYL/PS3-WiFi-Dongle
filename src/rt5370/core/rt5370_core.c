@@ -203,9 +203,29 @@ int rt5370_set_channel(struct rt2x00_dev *d, int channel)
 	chan.center_freq = channel == 14 ? 2484 : 2407 + 5 * channel;
 	chan.hw_value = channel - 1;
 	chan.max_power = 20;
+	/* rt2800_config_lna_gain (2.4 GHz) before the channel, as rt2800_config does */
+	d->lna_gain = (u8)rt2x00_get_field16(rt2800_eeprom_read(d, EEPROM_LNA), EEPROM_LNA_BG);
 	rt2800_config_channel(d, &conf, &rf, &d->chan_info[channel - 1]);
 	rt2800_config_txpower(d, &chan, 20);
+	d->vgc = 0;   /* rt2x00link_reset_tuner: the next rt5370_link writes the VGC */
 	return 0;
+}
+
+/* periodic link work of rt2x00link, every 0.5 s: rt2800_link_tuner (the RX gain BBP66
+ * follows the link level; rssi 0 = no link gives the default, as rt2800_reset_tuner) and,
+ * every 10 s, rt2800_vco_calibration (CAPABILITY_VCO_RECALIBRATION, RF5370) */
+void rt5370_link(struct rt2x00_dev *d, int rssi)
+{
+	/* rt2800_link_tuner, case default (RT5390 family) + rt2800_set_vgc */
+	u8 vgc = rt2800_get_default_vgc(d) + (rssi && rssi > -80 ? 0x10 : 0);
+	if (vgc != d->vgc) {
+		rt2800_bbp_write(d, 66, vgc);
+		d->vgc = vgc;
+	}
+	if (++d->link_ticks >= 20) {
+		d->link_ticks = 0;
+		rt2800_vco_calibration(d);
+	}
 }
 
 void rt5370_set_mac(struct rt2x00_dev *d, const u8 *mac)

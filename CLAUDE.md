@@ -29,7 +29,7 @@ Goal: a Ralink RT5370 USB dongle (VID:PID `148F:5370`) replaces a PS3's broken i
 | Auth, assoc, WPA2 4-way handshake, GTK, hardware CCMP | ✅ ARP request out encrypted, reply back decrypted |
 | Station entirely in the kernel (`MOD_CONNECT`, about 0.5 s) | ✅ |
 | PS3 network stack glue (`mod/net.c`): XMB scan/connect, DHCP, connection test, YouTube, incoming ping/webMAN/FTP without cable | ✅ tested 2026-12-20 |
-| TX rate: OFDM 54 Mbit/s with hardware fallback, 10 retries (`TX_RTY_CFG`); asynchronous TX with 8 bulk transfers (`MOD_NTX`) | ✅ measured early on 2026-12-20 via cable redirect: PC→PS3 ~1.5–1.8 MB/s, PS3→PC ~0.87 MB/s (before: 0.08) |
+| TX rate: OFDM 54 Mbit/s with hardware fallback, 10 retries (`TX_RTY_CFG` 0x134C; until 2026-12-23 written to 0x1344 by mistake, so only 2 were active); asynchronous TX with 8 bulk transfers (`MOD_NTX`) | ✅ measured early on 2026-12-20 via cable redirect: PC→PS3 ~1.5–1.8 MB/s, PS3→PC ~0.87 MB/s (before: 0.08) |
 | Autostart without app/PC: VSH plugin `rtwifi.sprx` loads driver + module right at plugin start (since v2.2.2; before: 15 s after XMB start); the XMB connects over the dongle on its own | ✅ tested 2026-12-23 |
 | Shutdown protection: hook on syscall 379 (`sys_sm_shutdown`) stops the driver before power-off/reboot | ✅ tested (power-off with driver loaded) |
 
@@ -229,7 +229,7 @@ Results of the static analysis (read only, details in `docs/05` and `docs/06`):
 - **App:** with the plugin active it only flips `ctx->enabled` (+ file); otherwise loads/unloads the driver itself (no hot-swap then).
 - MOD_RX returns the decoded frame (a5 len, a6 rssi dBm, a7 hl | dec<<16); MOD_TX a1 flags (1 ACK, 2 OFDM, 4 FAST, 8 CCMP), a2/a3 PN; MOD_SETKEY a0 pairwise, a2 keyidx, data bssid+key@8. `rtmod.py`/`mlme.py` updated.
 - First console test: `tools/console_test.py` (see "Test sequence"): RT5370 regression first, then swap to RTL8192CU, then the on/off switch.
-- Module memory (v2.2.2): rtmod 0x1fdb0 (headroom 0x150), rtlmod 0x1eafc (limit 0x1FF00); sta.c `txb` is 1600 bytes (largest frame: netdev packet 0x620 - 14 + 32), packet log 32 entries. New rtmod features need memory found first.
+- Module memory (v2.2.3): rtmod 0x1f1b0 (headroom 0xd50), rtlmod 0x1eafc (limit 0x1FF00); sta.c `txb` is 1600 bytes (largest frame: netdev packet 0x620 - 14 + 32), packet log 32 entries. New rtmod features need memory found first.
 
 **Firmware-independent addresses (2026-12-20, NOT tested on the console):**
 - `tools/gen_syms.py` (needs `re/lv2_484CEX.bin`) makes masked code patterns → `src/rt5370/drv/syms.h` (enum `SYM_*`) and `src/rt5370/loader/syms_pat.h`. It checks that each pattern is unique and resolves to the 4.84 address.
@@ -261,7 +261,7 @@ Results of the static analysis (read only, details in `docs/05` and `docs/06`):
 
 **Internal Wi-Fi diagnosis (2026-12-21, measured; tool not kept, user's decision):** a listen-only diagnosis build of rtmod (foreign address, no TX, on the AP's channel) recorded the internal module's frames while netctl connected through it. It sends correct auth requests to the right BSSID on the right channel (1 Mbit/s, 1/s with 7 retries); the router never ACKs or answers (2 runs). The dongle succeeds from the same spot, same MAC, same rate. → Transmit path of the internal module is defective (hardware). Boot-time 8013013D and the error after a handback are therefore expected on this console. Details: `PITFALLS.md` section 12.
 
-**Link stability (2026-12-23, `PITFALLS.md` 11b):** large transfers break off; TX given up 3–20 % after retries, our USB RX loses nothing. Bluetooth ruled out (AFH fix had no effect, reverted). Cause open.
+**Link stability (2026-12-23, `PITFALLS.md` 11b, released in v2.2.3):** cause found: the retry limit went to 0x1344 (`TX_RTS_CFG`) instead of `TX_RTY_CFG` 0x134C, so the chip used 2 retries. Fixed: 16 MB FTP downloads OK (0.7–0.85 MB/s), 0 frames given up. Same build also has the Linux link work (`rt5370_link`: VGC tuning, VCO recalibration every 10 s, EEPROM LNA gain).
 
 **Open points (after the console test):**
 - 11n (HT) rates for both chips (largest gain: speed).
@@ -271,7 +271,7 @@ Results of the static analysis (read only, details in `docs/05` and `docs/06`):
 - **USB ports (user requirement):** console-tested 2026-12-21 (v2.2.1): ports 1 and 2, a 4-port hub, Mayflash `33DF:000C` next to the dongle, hot-plug and boot. The earlier "port 2 never offered" case (usbd offered 2 other devices, not the dongle; `rt_probe` unchanged since 20.12) did not come back: below our driver, cause unknown.
 - **Several dongles at once:** only the first one offered is used (`rt_probe` refuses others while one is attached). Pulling it does not switch to the second (usbd offers a device only once): it needs re-plugging. Future goal.
 
-**Current state (2026-12-23):** v2.2.2 hotfix released (tag `v2.2.2`; ZIP + the unchanged v2.2.1 app PKG): no "unknown USB device" and no 8013013D at boot (driver and module start at plugin start; notification waits for `explore_plugin`), live signal strength (0x103D), MAC for webMAN (0x103F). The console runs exactly the v2.2.2 files (sha1 verified, table in `PITFALLS.md` section 13). The Rebug overlay "IP Address 0.0.0.0" asks `eth0` (cable) and is not ours (`PITFALLS.md` section 8). Repository renamed to `MrPrinceYL/PS3-WiFi-Dongle` (remote updated; local folder stays `E:\PS3-Wifi`). Handback delay stays 5 s (user tried 10 s, went back). The user paused the project here.
+**Current state (2026-12-23):** v2.2.3 released (retry register fix: large transfers stable; Linux link tuning). Before that, v2.2.2 hotfix (tag `v2.2.2`; ZIP + the unchanged v2.2.1 app PKG): no "unknown USB device" and no 8013013D at boot (driver and module start at plugin start; notification waits for `explore_plugin`), live signal strength (0x103D), MAC for webMAN (0x103F). The console runs exactly the v2.2.3 files (sha1 verified, table in `PITFALLS.md` section 13). The Rebug overlay "IP Address 0.0.0.0" asks `eth0` (cable) and is not ours (`PITFALLS.md` section 8). Repository renamed to `MrPrinceYL/PS3-WiFi-Dongle` (remote updated; local folder stays `E:\PS3-Wifi`). Handback delay stays 5 s (user tried 10 s, went back). The user paused the project here.
 
 Next goals in the user's order of priority (set 2026-12-21):
 1. Several dongles at once: when the active one is pulled, a second plugged-in dongle takes over by itself (usbd offers a device only once; `rt_probe` refuses others while one is attached).

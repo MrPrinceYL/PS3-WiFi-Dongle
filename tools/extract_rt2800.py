@@ -7,12 +7,14 @@ SRC = 'E:/PS3-Wifi/ext/linux_rt2x00/rt2800lib.c' if len(sys.argv) < 2 else sys.a
 OUT = 'E:/PS3-Wifi/src/rt5370/core/rt2800_ext.c' if len(sys.argv) < 3 else sys.argv[2]
 ROOTS = ['rt2800_init_registers', 'rt2800_enable_radio', 'rt2800_init_eeprom', 'rt2800_validate_eeprom',
          'rt2800_read_eeprom_efuse', 'rt2800_config_channel', 'rt2800_config_txpower', 'rt2800_config_filter',
-         'rt2800_config_ant', 'rt2800_wait_wpdma_ready', 'rt2800_probe_rt', 'rt2800_efuse_detect', 'rf_vals_3x', 'rt2800_wait_csr_ready']
+         'rt2800_config_ant', 'rt2800_wait_wpdma_ready', 'rt2800_probe_rt', 'rt2800_efuse_detect', 'rf_vals_3x', 'rt2800_wait_csr_ready',
+         'rt2800_get_default_vgc']   # periodic link work (rt5370_link)
 # functions replaced by the shim or not needed on USB RT5390
 SKIP = {'rt2800_drv_init_registers', 'rt2800_drv_write_firmware', 'rt2800_drv_get_txwi',
         'rt2800_enable_wlan_rt3290', 'rt2800_hw_beacon_gen', 'rt2800_get_txwi_rxwi_size',
         'rt2800_iq_calibrate', 'rt2800_init_led', 'rt2800_brightness_set',
-        'rt2800_is_305x_soc', 'rt2800_load_firmware'}
+        'rt2800_is_305x_soc', 'rt2800_load_firmware',
+        'rt2800_config_channel_rf3053', 'rt2800_init_rfcsr_3352'}   # other chips; module memory
 src = open(SRC, encoding='utf8').read()
 
 # top-level definitions: functions and static tables

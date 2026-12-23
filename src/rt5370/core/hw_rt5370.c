@@ -48,8 +48,8 @@ int hw_radio_on(void)
 		return r;
 	/* Linux leaves retries to mac80211 (hardware limit 2). Here the chip does them all: ten
 	 * tries, stepping down from 54 Mbit/s through the fallback table on each one. */
-	u32 rty = rt5370_reg_read(&dev, 0x1344);   /* TX_RTY_CFG */
-	rt5370_reg_write(&dev, 0x1344, (rty & ~0xFFFFu) | 10u << 8 | 10u);
+	u32 rty = rt5370_reg_read(&dev, 0x134C);   /* TX_RTY_CFG (0x1344 is TX_RTS_CFG: written by mistake until 2026-12-23) */
+	rt5370_reg_write(&dev, 0x134C, (rty & ~0xFFFFu) | 10u << 8 | 10u);   /* LONG_RTY_LIMIT, SHORT_RTY_LIMIT */
 	return 0;
 }
 
@@ -57,6 +57,7 @@ void hw_get_mac(unsigned char *mac) { rt5370_get_eeprom_mac(&dev, mac); }
 void hw_set_mac(const unsigned char *mac) { rt5370_set_mac(&dev, mac); }
 void hw_set_bssid(const unsigned char *bssid) { rt5370_set_bssid(&dev, bssid); }
 int hw_set_channel(unsigned int channel) { return rt5370_set_channel(&dev, (int)channel); }
+void hw_link(int rssi) { rt5370_link(&dev, rssi); }
 void hw_set_filter(unsigned int fif) { rt5370_set_filter(&dev, fif); }
 void hw_assoc(const unsigned char *bssid, unsigned int aid) { (void)bssid; (void)aid; }
 unsigned int hw_reg_read(unsigned int reg) { return rt5370_reg_read(&dev, reg); }

@@ -165,6 +165,8 @@ struct rt2x00_dev {
 	struct antenna_setup default_ant;
 	enum nl80211_band curr_band;
 	u8 lna_gain;
+	u8 vgc;          /* BBP66 as last written by rt5370_link (0 = not yet) */
+	u8 link_ticks;   /* rt5370_link calls since the last VCO calibration */
 	u16 freq_offset;
 	u8 rssi_offset[3];
 	unsigned int led_mcu_reg;
@@ -288,6 +290,8 @@ static inline void rt2800_register_multiwrite(struct rt2x00_dev *d, unsigned int
 int rt2800_read_eeprom(struct rt2x00_dev *d);          /* rt5370_core.c */
 int rt2x00lib_set_mac_address(struct rt2x00_dev *d, u8 *mac); /* rt5370_core.c */
 #define rt2800_iq_calibrate(d, ch) ((void)0)        /* RT5592 only */
+#define rt2800_config_channel_rf3053(d, c, rf, i) ((void)0)   /* RF3053 only */
+#define rt2800_init_rfcsr_3352(d) ((void)0)                 /* RT3352 only */
 
 /* not used on USB RT5390 */
 static inline int rt2800_drv_init_registers(struct rt2x00_dev *d) { (void)d; return 0; }

@@ -2,6 +2,14 @@
 
 Versions are tagged in git (`v1.0.0`, …) and published as GitHub releases. From v2.1.0: a ZIP with the plugin folder and the optional app package (`.pkg`).
 
+## v2.2.3 – 2026-12-23 (stability fix)
+
+**Fixed**
+- Large transfers (FTP, downloads, game data) no longer stall or break off. The Ralink RT5370 module wrote its retry setting to the wrong chip register, so the dongle gave up on a frame after only 3 tries and every short radio dip lost data. It now retries up to 10 times as intended. Measured: 16 MB FTP downloads from the PS3 complete at 0.7–0.85 MB/s (before: stalled after 1–4 MB), no frames lost.
+
+**Improved**
+- Ralink RT5370: the receive gain follows the signal level and the radio recalibrates every 10 seconds, as the Linux driver does; the gain setting from the dongle's EEPROM is now used. Fewer receive errors (about a quarter of before).
+
 ## v2.2.2 – 2026-12-23 (hotfix)
 
 **Fixed**

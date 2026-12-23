@@ -84,7 +84,7 @@ Sources: every session transcript (2026-12-19 to 2026-12-23), commit history, CL
 - **`build_plugin.sh` run outside WSL silently did not rebuild the plugin.** Always via `wsl.exe … bash /mnt/e/PS3-Wifi/tools/build_plugin.sh`, and check the sprx timestamp/size.
 - **Stale make:** after edits make sometimes did not rebuild; `rm -f mod.elf rtlmod.elf` before building when in doubt.
 - **ppu-gcc 13.2 ICE** "in rs6000_savres_routine_name" with `-Os` → do not use `-Os`.
-- **Module memory limit (< 0x1FF00) was hit again and again:** async TX, refactor, Realtek port, boot trace, diagnosis build. Things that cost memory: static buffers (txr/bss/cap are allocated at runtime for that reason), `PLOG_N`, `MOD_NLOG`, `sta.c txb`. Current (v2.2.2): rtmod 0x1fdb0 (headroom 0x150), rtlmod 0x1eafc. **Any new feature in rtmod needs memory to be found first.**
+- **Module memory limit (< 0x1FF00) was hit again and again:** async TX, refactor, Realtek port, boot trace, diagnosis build. Things that cost memory: static buffers (txr/bss/cap are allocated at runtime for that reason), `PLOG_N`, `MOD_NLOG`, `sta.c txb`. Current (v2.2.3): rtmod 0x1f1b0 (headroom 0xd50, after stubbing RF3053/RT3352 code), rtlmod 0x1eafc. **Any new feature in rtmod needs memory to be found first.**
 - **Driver code limit:** code must end before ctx at 0x1600 (ids 0x1800, syms 0x1E00, `RT_BIN_SIZE` 0x2000). It overflowed twice (0x1220 > 0x1000, 0x1620 > 0x1600).
 - **Plugin sprx grew to 64 KB** from an initialised struct in `.data` → keep big structs uninitialised (`.bss`).
 - **sprx builds are not reproducible:** a rebuild differs by ~16 KB from the released sprx. Deploy the sprx from the release ZIP when restoring the released state; compare modules and driver by sha1 (they are reproducible: `make` must give byte-identical `rtmod.bin`/`rtlmod.bin` from the tagged source).
@@ -136,7 +136,7 @@ Sources: every session transcript (2026-12-19 to 2026-12-23), commit history, CL
 - HW decryption works only after the BSSID registers (0x1010/0x1014) are set.
 - RX format RXINFO 4 + RXWI 16 + frame (+L2PAD) + RXD 4; TX format TXINFO + TXWI (4 words) + frame + pad + 4 end bytes.
 - RSSI was first mapped wrongly (quality 100 for everything); the scan body was cut at 400 bytes and lost the RSN IE ("rsn False"). RSSI is dBm everywhere; quality = 2·(dBm+100).
-- The RT5370's radio link is weak at the console's position: TX give-up 5–20 %. That is the main limit of the measured speed, not the code. A USB extension cable helps.
+- ~~The RT5370's radio link is weak at the console's position~~ – wrong: the TX give-up of 5–20 % came from the retry limit in the wrong register (section 11b).
 - Speeds measured: async TX with 8 bulk OUT transfers raised upload from ~0.13 to ~0.87 MB/s (early) – later runs 0.4 MB/s down / 1.6 MB/s up. Values vary strongly with radio conditions; always measure the baseline in the same session before judging a change.
 
 ### RTL8192CU (rtlmod.bin)
@@ -219,7 +219,13 @@ Sources: every session transcript (2026-12-19 to 2026-12-23), commit history, CL
 
 ---
 
-## 11b. Link stability (2026-12-23): cause still open, Bluetooth ruled out
+## 11b. Link stability (2026-12-23): **cause found – retry limit written to the wrong register**
+
+- **Root cause:** `hw_radio_on` wrote "10 retries" to **0x1344** (that is `TX_RTS_CFG`); `TX_RTY_CFG` is **0x134C**. Since 2026-12-20 (`1f2629d`) the chip ran with Linux's init value: **2 retries** (live: 0x47d00202). Every short radio dip lost frames, TCP collapsed: FTP downloads (PS3 → PC) stalled at 1–4 MB, 17 KB/s, TX give-up 5–23 %. Fixed (0x134C, live 0x47d00a0a): 16 MB downloads OK twice at 0.69/0.85 MB/s, upload 1.17 MB/s, **0 of 29 093 frames given up**.
+- **Lesson:** a register write by literal address was never read back. Every register write by hand gets the name from `rt2800.h` checked, and is read back on the console once. Everything below was measured with the bug present: the "weak radio link" explanations (section 6, Bluetooth) were wrong conclusions from it.
+- **Test that shows it in one run:** 16 MB file via FTP, download from the PS3 (`curl --speed-limit 1000 --speed-time 60`), sha1 check. Much better than 40-s counter windows.
+
+### History of the search (before the cause was found)
 
 - Symptom: FTP and other large transfers break off. Measured with the module running: 3–20 % of TX frames given up after all retries (single 40-s windows vary by a factor of 2–5), ping loss 11–50 % at 1400 B, RX CRC errors 30–500/s, false CCA 7–107/s. **RX FIFO overflow 0, duplicates 0: our USB RX path loses nothing.** Not module age (a fresh module shows the same).
 - **Bluetooth was suspected and ruled out:** one A-B-A run with the DualSense off/on looked like a match, but a fix that keeps the PS3's Bluetooth off the Wi-Fi channel (AFH host channel classification, HCI 0x0C3F through the PS3 stack, command accepted) changed nothing (15.1/15.7/3.9 % vs. 3–20 % before). Reverted; the user decided it is not Bluetooth. Lesson: one A-B-A run with windows this noisy proves nothing – collect several runs before building a fix.
@@ -227,6 +233,10 @@ Sources: every session transcript (2026-12-19 to 2026-12-23), commit history, CL
 - Module memory: the `.got` is aligned to 256 bytes, so the module grows in 256-byte steps once `.opd` crosses a boundary (v2.2.1: rtmod 0x1FBB0).
 - The router's channel changes (auto channel): it was on 11, after the reboot of 2026-12-23 on 1. Never assume the channel.
 - Tried and not adopted: fallback floor at 24 Mbit/s (`LG_FBK_CFG0` 0xedcca988) – no measurable difference.
+- **2026-12-23, Linux link work (`rt5370_link`, in test):** our module never ran rt2x00link's periodic work. Added: `rt2800_link_tuner` logic (BBP66 = default VGC + 0x10 above -80 dBm; it stayed at the init value 0x38), `rt2800_vco_calibration` every 10 s, `lna_gain` from the EEPROM before `config_channel` (it was 0, also used for BBP 62–64 in `rf55xx`). To fit the memory, `rt2800_config_channel_rf3053` and `rt2800_init_rfcsr_3352` (other chips, unreachable) are stubbed in the shim: rtmod 0x1F1B0. 40-s windows with ping load, same session: CRC 231 → 58/s, TX give-up 5.2 → 7.0 %, ping loss 5 → 11 % – RX cleaner, TX unchanged within the noise.
+- **EDCA defaults tried and reverted (2026-12-23):** the queue registers stay at reset values (EDCA_AC0_CFG 0x00073200 = AIFSN 2, CWmin 7, CWmax 127; WMM_* 0), mac80211 would set AIFS 2 / CWmin 15 / CWmax 1023 (`rt2800_conf_tx`). With those: TX give-up 22.8 %, ping loss 33 %, and for the first time **RX FIFO overflow (831)**. Likely the shared packet buffer: a longer backoff keeps our up to 8 queued bulk-OUT frames in the chip, leaving no room for RX. Do not set them again without reducing the frames queued in the chip first.
+- **PACKETID 0 tried and reverted (2026-12-23):** `TX_STA_FIFO` (0x1718) reads valid all the time (0x0000ff23): every frame asks for a status report (PACKETID 1) and nobody reads the FIFO. Linux sets PACKETID too and reads the FIFO. With PACKETID 0: TX give-up 17.9 %, ping loss 25 % (tuner build: 7.0 % / 11 %). Not adopted.
+- **Measurement lesson (again):** 40-s windows of TX give-up spread 5–23 % with no code change in between; RX CRC fell consistently (231 → 58 → 6.5/s). Judge TX changes only with several runs per build, or with a long transfer.
 
 ## 12. The internal Wi-Fi module of this console (measured 2026-12-21)
 
@@ -238,19 +248,19 @@ Sources: every session transcript (2026-12-19 to 2026-12-23), commit history, CL
 
 ---
 
-## 13. Known-good baseline (v2.2.2, verified on the console 2026-12-23)
+## 13. Known-good baseline (v2.2.3, verified on the console 2026-12-23)
 
-Console `/dev_hdd0/plugins/rtwifi/` (size, sha1 prefix) = release ZIP `build/release/v2.2.2/`:
+Console `/dev_hdd0/plugins/rtwifi/` (size, sha1 prefix) = release ZIP `build/release/v2.2.3/`:
 
 | File | Size | sha1 |
 |---|---|---|
 | rtwifi.sprx | 63016 | f7af6123846c |
 | rtdrv.bin | 8192 | 677d9ece28d9 |
-| rtmod.bin | 125252 | dd81940dbff1 |
-| rtlmod.bin | 120204 | 0a2ef4ba137c |
+| rtmod.bin | 122180 | ad9ae65bef75 |
+| rtlmod.bin | 120212 | ad9496dc2418 |
 | rt2870.bin | 8192 | 83f6e2ce95b1 |
 
-- Source: tag `v2.2.2`. Rollback: v2.2.1 ZIP (`build/release/v2.2.1/`). `make` in `src/rt5370/mod` reproduces rtmod/rtlmod byte for byte.
+- Source: tag `v2.2.3`. Rollback: v2.2.2 ZIP (`build/release/v2.2.2/`). rtlmod only gained an empty `hw_link` (not console-tested: the user's RTL8192CU is faulty). `make` in `src/rt5370/mod` reproduces rtmod/rtlmod byte for byte.
 - `boot_plugins.txt`: `/dev_hdd0/plugins/webftp_server.sprx`, `/dev_hdd0/plugins/rtwifi/rtwifi.sprx`, then the user's `/dev_hdd0/plugins/ds45pad/ds45pad_vsh.sprx`. `rtwifi_enabled.txt` = `1`. App EURUSNIF0 02.21 installed. The old v2.0.0 sprx is deleted.
 - Expected plugin log at boot (`/dev_hdd0/tmp/rtwifi_plugin.txt`): symbols from cache/4.84 table, `driver load 0x0`, event syscall 0x370 (880), `mod: alloc …`, `mod: init 0x0`, `mod: start 0x0`, `USB Wi-Fi: Ralink RT5370 active`.
 - Expected `tools/eurus.py status`: `run=1 boot=0 step=6 hooked=1`, `conn_ret 0`, "air TX" give-up a few %.

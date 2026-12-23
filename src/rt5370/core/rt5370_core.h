@@ -7,6 +7,7 @@ int rt5370_load_firmware(struct rt2x00_dev *d, const u8 *fw, unsigned int len);
 int rt5370_probe(struct rt2x00_dev *d);
 int rt5370_enable_radio(struct rt2x00_dev *d);
 int rt5370_set_channel(struct rt2x00_dev *d, int channel);
+void rt5370_link(struct rt2x00_dev *d, int rssi);
 void rt5370_set_mac(struct rt2x00_dev *d, const u8 *mac);
 void rt5370_get_eeprom_mac(struct rt2x00_dev *d, u8 *mac);
 void rt5370_set_bssid(struct rt2x00_dev *d, const u8 *bssid);

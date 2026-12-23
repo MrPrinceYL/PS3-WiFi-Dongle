@@ -289,6 +289,11 @@ void hw_assoc(const unsigned char *bssid, unsigned int aid)
 unsigned int hw_reg_read(unsigned int reg) { return rtl8xxxu_read32(priv, (u16)reg); }
 void hw_reg_write(unsigned int reg, unsigned int value) { rtl8xxxu_write32(priv, (u16)reg, value); }
 
+void hw_link(int rssi)
+{
+	(void)rssi;   /* rtl8xxxu has no periodic link tuning for this family */
+}
+
 void hw_stats(unsigned int *ok, unsigned int *retry, unsigned int *fail)
 {
 	*ok = *retry = *fail = 0;   /* the firmware keeps no simple TX counters */

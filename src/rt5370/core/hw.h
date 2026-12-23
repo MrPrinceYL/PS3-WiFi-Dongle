@@ -56,6 +56,8 @@ int hw_tx(const unsigned char *frame, unsigned int len, unsigned int flags, unsi
 int hw_rx(struct hw_rx *f, unsigned int ms);
 unsigned int hw_reg_read(unsigned int reg);
 void hw_reg_write(unsigned int reg, unsigned int value);
+/* periodic link maintenance, every 0.5 s: rssi of the joined AP in dBm, 0 = no link */
+void hw_link(int rssi);
 /* air TX counters since the last call: acked, retries, given up */
 void hw_stats(unsigned int *ok, unsigned int *retry, unsigned int *fail);
 #endif

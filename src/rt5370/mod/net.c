@@ -932,6 +932,7 @@ static void net_thread(u64 arg)
 			last_link = os_time_us();
 			redirect_update();
 			air_stats();
+			hw_link(mod_sta.connected ? mod_sta.rssi : 0);
 		}
 		tx_drain();
 		if (mod_sta.connected)
