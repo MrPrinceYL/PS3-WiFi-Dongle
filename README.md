@@ -14,14 +14,14 @@ A native driver for a USB Wi-Fi dongle on a PlayStation 3 with custom firmware. 
 | Topic | Status |
 |---|---|
 | Tested console | CECH-2004B (Slim), FW 4.84 Rebug (CEX kernel), Cobra 8.1, webMAN MOD 1.47.35 |
-| Version | v2.2.1 (2026-12-21), see [CHANGELOG.md](CHANGELOG.md) and the [releases](https://github.com/MrPrinceYL/PS3-WiFi-Dongle/releases) |
+| Version | v2.2.3 (2026-12-23), see [CHANGELOG.md](CHANGELOG.md) and the [releases](https://github.com/MrPrinceYL/PS3-WiFi-Dongle/releases) |
 | Supported dongles | Ralink RT5370 (`148F:5370` and 23 more IDs) and Realtek RTL8192CU/RTL8188CU family (`0BDA:8178` and 72 more IDs); one dongle of each chip tested |
 | Dongle swap | dongles can be changed while the console runs (pull the old one, plug in the new one): the plugin loads the matching module. Tested |
 | USB ports | both front ports and a USB hub, also with other USB devices plugged in. Tested |
-| Working | autostart at boot, XMB scan/connect, WPA2-PSK (CCMP, hardware encryption), DHCP, incoming connections (ping, FTP, webMAN), YouTube |
+| Working | autostart at boot (the driver claims the dongle as soon as the plugin starts), XMB scan/connect, WPA2-PSK (CCMP, hardware encryption), DHCP, incoming connections (ping, FTP, webMAN), YouTube |
 | Firmware | kernel symbols are found at load time (see "Firmware" below); tested on 4.84 CEX only |
 | Safety | runs in RAM only. The driver stops itself before power-off or reboot (hook on `sys_sm_shutdown`). If loading fails during boot, it switches itself off on the next boot |
-| Measured | ping 4–5 ms without loss; about 0.4 MB/s download and 1.6 MB/s upload via FTP |
+| Measured | ping 4–5 ms without loss; FTP from the PS3 0.7–0.85 MB/s (16 MB files, no stalls since v2.2.3), to the PS3 about 1.5–1.8 MB/s |
 
 **Goal:** every CFW PS3 and all common USB Wi-Fi dongles.
 
@@ -64,7 +64,7 @@ Requirement: the PS3 toolchain (ppu-gcc, PSL1GHT) under `/usr/local/ps3dev`, e.g
 
 ```bash
 bash tools/build_sniffer.sh                        # driver, modules, plugin → build/rtwifi/; app PKG
-python tools/make_release.py v2.1.0                # release ZIP + PKG in build/release/v2.1.0/
+python tools/make_release.py v<version>            # release ZIP + PKG in build/release/v<version>/
 ```
 
 Firmware is not included. Get it from [linux-firmware](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git):
