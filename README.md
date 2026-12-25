@@ -114,7 +114,7 @@ Built into the driver:
 
 Every pattern must match exactly once, all functions must share one TOC, and the syscall table must hold the known entries. If anything is missing or ambiguous, the driver is not loaded ("this firmware is not supported"); it never guesses.
 
-Only 4.84 CEX has been tested. Other firmwares (DEX, 4.8x–4.9x) work only if their network and USB code is close enough to 4.84; that is plausible but unverified. The structure offsets used inside the network stack are assumed to be the same.
+Only 4.84 CEX has been tested on a console. For 4.93 CEX the search was run on the kernel of the firmware file on a PC: it finds every function, and the network and USB code is the same as in 4.84. Nobody has run the driver there yet. Other firmwares (such as DEX) work only if their network and USB code is close enough to 4.84; that is plausible but unverified. The structure offsets used inside the network stack are assumed to be the same.
 
 ## Limitations and open points
 
